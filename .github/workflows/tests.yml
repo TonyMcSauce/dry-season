@@ -1,12 +1,12 @@
-# Runs every test on each pull request and push to main or v6, so a red cross shows
+# Runs every test on each pull request into main and every push to it, so a red cross shows
 # before anything merges. main is what GitHub Pages publishes to everyone's phones.
 name: Tests
 
 on:
   pull_request:
-    branches: [main, v6]
+    branches: [main]
   push:
-    branches: [main, v6]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
