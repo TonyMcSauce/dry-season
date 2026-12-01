@@ -212,13 +212,15 @@ const checks = [
     assert.equal(await page.locator('#hero.empty').count(), 1);
     await logRound(page, { from: '2 h ago', until: 'Just now', heineken: 2 });
     await page.click('#lateAdd');
-    await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'night', null, { timeout: 30000 });
+    // The sheet must have finished closing before a round is opened again, or its delayed close shuts the new one.
+    await lateClosed(page);
+    // The pour advances at most 0.05 s per frame, so on a machine drawing a few frames a second it plays in slow
+    // motion: allow it time rather than a short limit.
+    await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'night', null, { timeout: 90000 });
     assert.equal(await page.locator('#hero.empty').count(), 0);
     await page.locator('#rounds li .rc-open').first().click();
-    await page.waitForTimeout(300);
     await page.getByRole('button', { name: 'Remove round' }).click();
-    await page.waitForTimeout(800);
-    assert.equal(await page.locator('#scene3d').getAttribute('data-state'), 'empty');
+    await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'empty', null, { timeout: 15000 });
     assert.deepEqual(errors, []);
     await page.close();
   }]
@@ -321,15 +323,16 @@ const checks = [
       stash: { drink: { name: 'Heineken', abv: 5, ml: 330, share: 1 }, total: 6, opened: 1 },
       rounds: [{ id: 'a', start: local(21), end: null, lastAt: local(21), drinks: [hein(1)], late: false }] } });
     const { page, errors } = await open(browser, url, saved);
-    await page.waitForTimeout(600);
-    assert.equal(await page.locator('#catchup').isVisible(), true);
+    // The app asks a moment after it opens; wait for the question rather than a fixed time.
+    await page.locator('#catchup').waitFor({ state: 'visible', timeout: 15000 });
     assert.match(await text(page, '#cuText'), /21:00/);
     await page.click('#cuPlus');
     await page.click('#cuLog');
     await page.waitForTimeout(300);
     assert.deepEqual(await stashRows(page), ['Heineken:3']);
     assert.match(await text(page, '#rounds li'), /3 × Heineken/);
-    await page.reload(); await page.waitForTimeout(800);
+    // Give the app the same moment it takes to ask, so staying quiet means it decided not to ask.
+    await page.reload(); await page.waitForLoadState('load'); await page.waitForTimeout(2500);
     assert.equal(await page.locator('#catchup').isVisible(), false, 'quiet right after');
     assert.deepEqual(errors, []);
     await page.close();
