@@ -3,8 +3,9 @@
  * Bump VERSION (and add a line to CHANGES) every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '6.1.16';
+self.DRY_VERSION = '6.1.17';
 self.DRY_CHANGES = [
+  'Logging earlier drinks is simpler. The sheet now opens with no drinks chosen, so you pick exactly what you had with one tap each. Set when you started and stopped with quick chips, the arrows, or by tapping the time to type it. The ring is now a calm preview of your sober time, and the button waits until you have chosen a drink.',
   'In History, the Add beer to your stash button no longer sits right against the stash card above it.',
   'The tab bar is now a solid bar, so nothing on the page shows through it.',
   'On a computer, the page no longer shows through the gap under the Log a drink dock. A soft fade sits behind it instead.',

@@ -66,6 +66,32 @@ async function logRound(page, o) {
 }
 
 const checks = [
+  ['earlier drinks start with no drinks chosen, the button waits, and a typed time is understood', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    await page.getByRole('button', { name: 'Log earlier drinks' }).click();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await page.$$eval('#lateFavs .fc-count', (n) => n.map((x) => x.textContent.trim())), ['0', '0']);
+    assert.equal(await page.locator('#lateAdd').isDisabled(), true);
+    assert.match(await text(page, '#lateAdd'), /Choose your drinks/);
+    assert.equal((await text(page, '#dlTime')).trim(), '--:--');
+    await page.getByRole('button', { name: 'Add one Heineken 330 ml' }).click();
+    assert.equal(await page.locator('#lateAdd').isDisabled(), false);
+    assert.match(await text(page, '#lateHint'), /1 drink, 20:00 to now/);
+    await page.getByRole('button', { name: 'Remove one Heineken 330 ml' }).click();
+    assert.equal(await page.locator('#lateAdd').isDisabled(), true);
+    await page.fill('#fromTime', '19:30');
+    await page.dispatchEvent('#fromTime', 'change');
+    assert.equal((await text(page, '#fromVal')).trim(), '19:30');
+    await page.fill('#untilTime', '21:15');
+    await page.dispatchEvent('#untilTime', 'change');
+    assert.equal((await text(page, '#untilVal')).trim(), '21:15');
+    await page.fill('#fromTime', '23:00');            // 23:00 is still ahead of 22:00, so it means last night
+    await page.dispatchEvent('#fromTime', 'change');
+    assert.match(await text(page, '#fromVal'), /23:00/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+
   ['an old live session upgrades to one live round, and can be finished', async (browser, url) => {
     const { page, errors } = await open(browser, url, {
       profile: PROFILE,
@@ -93,6 +119,8 @@ const checks = [
     assert.match(await text(page, '#rounds li'), /14:00 to 18:00/);
     await page.getByRole('button', { name: 'Log earlier drinks' }).click();
     await page.locator('#fromChips .chip', { hasText: 'Last night' }).click();
+    assert.equal((await text(page, '#lateAdd')).trim(), 'Choose your drinks');
+    await page.getByRole('button', { name: 'Add one Heineken 330 ml' }).click();
     assert.equal((await text(page, '#lateAdd')).trim(), 'Save to History');
     assert.deepEqual(errors, []);
     await page.close();
@@ -183,6 +211,7 @@ const checks = [
     await page.click('[data-go=tonight]');
     await page.getByRole('button', { name: 'Log earlier drinks' }).click();
     await page.locator('#fromChips .chip', { hasText: 'Last night' }).click();
+    await page.getByRole('button', { name: 'Add one Heineken 330 ml' }).click();
     await page.click('#lateAdd');
     await page.waitForTimeout(700);
     assert.equal(await page.locator('.orb').count(), 0);
