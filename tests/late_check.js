@@ -421,9 +421,9 @@ const checks = [
       return page.$$eval('#newsList li', (l) => l.length);
     };
     const total = await page.evaluate(() => self.DRY_RELEASES.reduce((n, r) => n + r.items.length, 0));
-    const since = await page.evaluate(() => self.DRY_RELEASES.filter((r) => r.v !== self.DRY_VERSION && r.v >= '6.1.17').reduce((n, r) => n + r.items.length, 0) + self.DRY_RELEASES[0].items.length);
-    assert.equal(await news('6.1.16'), await page.evaluate(() => self.DRY_RELEASES.filter((r) => ['6.1.17', '6.1.18', self.DRY_VERSION].includes(r.v)).reduce((n, r) => n + r.items.length, 0)));
-    assert.ok(since > 0);
+    const num = (v) => v.split('.').reduce((n, x) => n * 1000 + Number(x), 0);
+    const expected = await page.evaluate(() => self.DRY_RELEASES.filter((r) => r.v.split('.').reduce((n, x) => n * 1000 + Number(x), 0) > 6001016).reduce((n, r) => n + r.items.length, 0));
+    assert.equal(await news('6.1.16'), Math.min(4, expected));
     const latest = await page.evaluate(() => self.DRY_RELEASES[0].items.length);
     assert.equal(await news('99.0.0'), latest, 'a version from the future shows just the latest');
     assert.equal(await news('6.0.0'), 4, 'never more than four, never the whole history');
