@@ -3,9 +3,12 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '6.1.20';
+self.DRY_VERSION = '6.1.21';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '6.1.21', items: [
+    'Fixed: long drink names in your stash, the Open buttons and History now wrap onto a second line instead of being cut short with dots.'
+  ] },
   { v: '6.1.20', items: [
     'Fixed: drink names on the Log earlier drinks cards, such as Heineken Silver, now wrap onto a second line instead of being cut short with dots.'
   ] },
