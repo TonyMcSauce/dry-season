@@ -412,6 +412,25 @@ const checks = [
     assert.deepEqual(errors, []);
     await page.close();
   }],
+  ['What\'s new lists only what changed since the version you last opened', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    const news = async (seen) => {
+      await page.evaluate((v) => { localStorage.setItem('dryseason.app', JSON.stringify(v ? { seenVersion: v, toured: true } : { toured: true })); }, seen);
+      await page.reload();
+      await page.waitForSelector('#news[open]', { timeout: 8000 });
+      return page.$$eval('#newsList li', (l) => l.length);
+    };
+    const total = await page.evaluate(() => self.DRY_RELEASES.reduce((n, r) => n + r.items.length, 0));
+    const since = await page.evaluate(() => self.DRY_RELEASES.filter((r) => r.v !== self.DRY_VERSION && r.v >= '6.1.17').reduce((n, r) => n + r.items.length, 0) + self.DRY_RELEASES[0].items.length);
+    assert.equal(await news('6.1.16'), await page.evaluate(() => self.DRY_RELEASES.filter((r) => ['6.1.17', '6.1.18', self.DRY_VERSION].includes(r.v)).reduce((n, r) => n + r.items.length, 0)));
+    assert.ok(since > 0);
+    const latest = await page.evaluate(() => self.DRY_RELEASES[0].items.length);
+    assert.equal(await news('99.0.0'), latest, 'a version from the future shows just the latest');
+    assert.equal(await news('6.0.0'), 4, 'never more than four, never the whole history');
+    assert.ok(total > 4);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
   ['Help and Settings open from the top bar; Appearance lives in Settings', async (browser, url) => {
     const { page, errors } = await open(browser, url, EMPTY);
     await page.getByRole('button', { name: 'How Dry Season works' }).first().click();
