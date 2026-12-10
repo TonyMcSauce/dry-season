@@ -908,7 +908,7 @@
     return { kind: 'many', title: 'All ' + n + ' right now?',
       text: (live ? 'Or are you having one now and keeping the other ' + (n - 1) + ' for later? ' : 'Or is this the first of ' + n + ' for the night? ') + 'Logging all ' + n + ' at once counts them as drunk already.',
       a: ['Log all ' + n, 'Already had them, or having them at once', { many: 'all' }],
-      b: ['Open 1, save ' + (n - 1) + ' for later', row ? 'Adds to the ' + row.left + ' ' + shortName(row.drink.name) + ' in your stash' : 'Tap Open next as you go', { many: 'stash' }] };
+      b: ['Open 1, save ' + (n - 1) + ' for later', row ? 'Adds to the ' + row.left + ' ' + shortName(row.drink.name, 24) + ' in your stash' : 'Tap Open next as you go', { many: 'stash' }] };
   };
   function hideAsk() { askKind = null; askAnswers = {}; $('#cfgAsk').hidden = true; $('#cfgAdd').hidden = false; }
   /** The question follows the count: new numbers as it changes, gone when it is back to 1. */
@@ -981,13 +981,13 @@
     const recent = N.recentDrinks(state.session, 2);
     const items = [];
     if (rows.length) {
-      rows.slice(0, 2).forEach((row) => items.push({ label: 'Open ' + shortName(row.drink.name) + ' · ' + row.left + (rows.length > 1 ? '' : ' left'), aria: 'Open the next ' + row.drink.name + ' from your stash, ' + row.left + ' left', go: () => openNext(row.id) }));
+      rows.slice(0, 2).forEach((row) => items.push({ label: 'Open ' + shortName(row.drink.name, 24) + ' · ' + row.left + (rows.length > 1 ? '' : ' left'), aria: 'Open the next ' + row.drink.name + ' from your stash, ' + row.left + ' left', go: () => openNext(row.id) }));
       if (rows.length < 2) {
         const other = recent.find((d) => N.keyOf(Object.assign({ qty: 1 }, d)) !== N.keyOf(Object.assign({ qty: 1 }, rows[0].drink)));
-        if (other) items.push({ label: '+ ' + shortName(other.name), aria: 'Add another ' + other.name, go: () => quickAdd(other) });
+        if (other) items.push({ label: '+ ' + shortName(other.name, 24), aria: 'Add another ' + other.name, go: () => quickAdd(other) });
       }
     } else {
-      recent.forEach((d) => items.push({ label: '+ ' + (recent.length > 1 ? shortName(d.name) : 'Another ' + shortName(d.name)), aria: 'Add another ' + d.name + ', ' + d.ml + ' ml', go: () => quickAdd(d) }));
+      recent.forEach((d) => items.push({ label: '+ ' + (recent.length > 1 ? shortName(d.name, 24) : 'Another ' + shortName(d.name, 24)), aria: 'Add another ' + d.name + ', ' + d.ml + ' ml', go: () => quickAdd(d) }));
     }
     const show = items.length > 0;
     const was = !box.hidden;
@@ -1660,10 +1660,12 @@
   // ---------- Live Island ----------
   let island = null, riskNow = 'low', dangerNow = false;
   const keyOf = (d) => d.name + '|' + d.ml + '|' + d.abv;
-  function shortName(name) {
+  /** A short label. Tiny places (the Live Island) keep it at 12; buttons and sentences can wrap, so they pass a longer limit. */
+  function shortName(name, max) {
     const p = D.byName(name);
     if (p && p.short) return p.short;
-    return name.length > 12 ? name.slice(0, 11).trim() + '\u2026' : name;
+    const m = max || 12;
+    return name.length > m ? name.slice(0, m - 1).trim() + '\u2026' : name;
   }
   function islandSnap(sim) {
     const now = Date.now(), limit = state.profile.limit, has = sim.G > 0;

@@ -348,7 +348,7 @@ html:has(dialog.sheet[open]),body:has(dialog.sheet[open]){overflow:hidden;oversc
 .toast.has-undo.show{pointer-events:auto}
 .toast .undo{border:0;border-radius:999px;background:var(--amber);color:var(--ink);font-weight:700;padding:8px 14px;min-height:36px}
 .another-btns{display:flex;gap:10px}
-.another-btns button{flex:1;min-width:0;min-height:52px;border-radius:999px;border:0;background:var(--amber);color:var(--ink);font-weight:700;font-size:1.02rem;padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+.another-btns button{flex:1;min-width:0;min-height:52px;border-radius:26px;border:0;background:var(--amber);color:var(--ink);font-weight:700;font-size:1.02rem;line-height:1.15;padding:8px 16px;white-space:normal;overflow-wrap:anywhere;box-shadow:0 8px 22px rgba(0,0,0,.28)}
 .another-btns button.second{background:rgba(22,18,14,.78);color:#F6EDDA;border:1px solid rgba(246,237,218,.35)}
 .another-btns button:active{transform:scale(.97)}
 .another-hint{margin:0;text-align:center;font-size:.9rem;font-weight:600;color:var(--text);text-shadow:0 1px 8px rgba(0,0,0,.45)}
@@ -685,7 +685,7 @@ dialog.sheet::backdrop{background:rgba(6,10,18,.62);backdrop-filter:none;-webkit
 .favs-list{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:10px}
 .favs-list li{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 16px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-soft)}
 .st-main{display:flex;flex-direction:column;flex:1;min-width:0}
-.st-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-name{font-weight:700;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 .st-meta{font-size:.82rem;color:var(--muted)}
 .st-log{min-height:44px;padding:0 16px;border-radius:999px;border:0;background:var(--amber);color:var(--ink);font-weight:700;flex:none}
 .st-rm{width:44px;height:44px;border-radius:50%;border:0;background:transparent;color:var(--muted);font-size:1.4rem;flex:none}
@@ -819,7 +819,7 @@ html.intro .quick{animation:riseIn .6s 1.05s var(--ease) both}
 .stash-rows,.stash-edit{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .stash-row{display:flex;align-items:center;gap:12px}
 .sr-main{flex:1;min-width:0;display:grid;gap:2px}
-.sr-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr-name{font-weight:700;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 .sr-left{font-size:.82rem;color:var(--muted)}
 .sr-dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .sr-dots i{width:9px;height:16px;border-radius:3px 3px 5px 5px;background:var(--amber)}
@@ -828,7 +828,7 @@ html.intro .quick{animation:riseIn .6s 1.05s var(--ease) both}
 #stashEdit:not(:empty){margin-bottom:12px}
 .stash-edit li{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-soft)}
 .se-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.se-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.se-name{font-weight:700;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 .se-meta{font-size:.82rem;color:var(--muted)}
 .se-step{display:flex;align-items:center;gap:6px;flex:none}
 .se-step button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:transparent;font-size:1.3rem;line-height:1;display:grid;place-items:center}
@@ -847,7 +847,7 @@ html.intro .quick{animation:riseIn .6s 1.05s var(--ease) both}
 .plan-stash{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
 .plan-stash li{display:flex;align-items:baseline;gap:12px;padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
 .ps-n{min-width:2ch;font-family:var(--display);font-size:1.3rem;font-variant-numeric:tabular-nums}
-.ps-name{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-name{font-weight:600;min-width:0;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 .plan-stash li.low .ps-n,.plan-stash li.low .ps-name{color:var(--ink-amber)}
 #planStashEmpty{margin:0 0 12px;padding:16px;border-radius:var(--r-card);border:1px dashed var(--line);text-align:center}
 
