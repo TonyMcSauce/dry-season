@@ -1883,12 +1883,26 @@
     requestAnimationFrame(() => requestAnimationFrame(() => { p.classList.remove('full', 'fill'); p.classList.add('drain'); }));
     return reduceMotion() ? 0 : 900;
   }
-  function showWhatsNew() {
+  /** True when version a is newer than version b (1.2.3 style). */
+  function newerThan(a, b) {
+    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+    return false;
+  }
+  /** What changed since seen (the last version this phone opened): newest first, at most four. With no usable
+   * version to compare, or nothing newer, show just the latest release. */
+  function changesSince(seen) {
+    const rel = self.DRY_RELEASES || [];
+    const fresh = seen ? rel.filter((r) => newerThan(r.v, seen)) : [];
+    const use = fresh.length ? fresh : rel.slice(0, 1);
+    return use.reduce((all, r) => all.concat(r.items), []).slice(0, 4);   // never a long list
+  }
+  function showWhatsNew(seen) {
     const parts = VERSION.split('.');
     $('#newsVer').textContent = parts.slice(0, 2).join('.');
     $('#newsSub').textContent = 'Version ' + VERSION;
     const ul = $('#newsList'); ul.innerHTML = '';
-    (self.DRY_CHANGES || []).forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+    changesSince(seen).forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     $('#news').showModal();
   }
   $('#newsOk').addEventListener('click', () => { $('#news').close(); setTimeout(maybeCatchUp, 300); });
@@ -1897,7 +1911,7 @@
   const wait = drainPour();
   const seen = appMeta().seenVersion;
   if (seen !== VERSION) {
-    if (seen || hadData) setTimeout(showWhatsNew, wait + 150);
+    if (seen || hadData) setTimeout(() => showWhatsNew(seen), wait + 150);
     setMeta({ seenVersion: VERSION });
   }
 
