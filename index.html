@@ -494,6 +494,23 @@
     <button class="icon-btn" id="lateClose" type="button" aria-label="Close">&#215;</button>
   </div>
   <div class="late-main" id="lateMain">
+    <div>
+      <p class="late-q">What did you have?</p>
+      <div class="late-favs" id="lateFavs"></div>
+      <ul class="late-extra" id="lateExtra"></ul>
+      <button class="link-btn" id="lateAll" type="button">More drinks</button>
+      <p class="late-hint" id="lateHint" aria-live="polite"></p>
+    </div>
+    <div class="time-row">
+      <span class="tr-label">When did you start?</span>
+      <div class="tnudge"><button type="button" id="fromDown" aria-label="Start 15 minutes earlier">&#8249;</button><label class="tval"><output id="fromVal"></output><input type="time" id="fromTime" aria-label="Choose the start time"></label><button type="button" id="fromUp" aria-label="Start 15 minutes later">&#8250;</button></div>
+      <div class="chips tr-chips" id="fromChips"></div>
+    </div>
+    <div class="time-row">
+      <span class="tr-label">When did you stop?</span>
+      <div class="tnudge"><button type="button" id="untilDown" aria-label="Stop 15 minutes earlier">&#8249;</button><label class="tval"><output id="untilVal"></output><input type="time" id="untilTime" aria-label="Choose the stop time"></label><button type="button" id="untilUp" aria-label="Stop 15 minutes later">&#8250;</button></div>
+      <div class="chips tr-chips" id="untilChips"></div>
+    </div>
     <div class="dial-wrap">
       <svg class="dial" id="dial" aria-hidden="true"></svg>
       <div class="dial-centre" aria-live="polite">
@@ -501,21 +518,6 @@
         <p class="dl-time" id="dlTime">--:--</p>
         <span class="dl-tag" id="dlTag"></span>
       </div>
-    </div>
-    <div class="time-row">
-      <span class="tr-label">From</span>
-      <div class="tnudge"><button type="button" id="fromDown" aria-label="Start 15 minutes earlier">&#8249;</button><output id="fromVal"></output><button type="button" id="fromUp" aria-label="Start 15 minutes later">&#8250;</button></div>
-      <div class="chips tr-chips" id="fromChips"></div>
-    </div>
-    <div class="time-row">
-      <span class="tr-label">Until</span>
-      <div class="tnudge"><button type="button" id="untilDown" aria-label="Stop 15 minutes earlier">&#8249;</button><output id="untilVal"></output><button type="button" id="untilUp" aria-label="Stop 15 minutes later">&#8250;</button></div>
-      <div class="chips tr-chips" id="untilChips"></div>
-    </div>
-    <div>
-      <div class="late-favs" id="lateFavs"></div>
-      <ul class="late-extra" id="lateExtra"></ul>
-      <button class="link-btn" id="lateAll" type="button">All drinks</button>
     </div>
     <button class="btn" id="lateAdd" type="button">Add round to tonight</button>
     <button class="btn quiet" id="lateRemove" type="button" hidden>Remove round</button>

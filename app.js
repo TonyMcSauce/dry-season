@@ -1145,14 +1145,13 @@
   let draft = null;
   function newDraft() {
     const now = Date.now();
-    const f = (state.favs || []).map(D.favOf).filter(Boolean)[0];
-    const first = f ? { name: f.name, abv: f.abv, ml: f.ml, qty: 1, share: 1 } : { name: 'Heineken', abv: 5, ml: 330, qty: 1, share: 1 };
-    return { start: round5(now - 2 * HOUR), end: now, drinks: [first] };
+    // No drinks are preloaded: you choose what you had.
+    return { start: round5(now - 2 * HOUR), end: now, drinks: [] };
   }
   const atToday = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.getTime(); };
   const atYesterday = (h) => atToday(h) - 24 * HOUR;
   function fromChips(now) {
-    const out = [['2 h ago', round5(now - 2 * HOUR)], ['4 h ago', round5(now - 4 * HOUR)]];
+    const out = [['1 h ago', round5(now - HOUR)], ['2 h ago', round5(now - 2 * HOUR)], ['3 h ago', round5(now - 3 * HOUR)], ['4 h ago', round5(now - 4 * HOUR)]];
     if (atToday(13) < now - 15 * MIN) out.push(['Lunch', atToday(13)]);
     out.push(['Last night', atYesterday(20), atYesterday(23)]);
     return out;
@@ -1184,6 +1183,7 @@
   function lateView() {
     const now = Date.now();
     const cand = { start: draft.start, end: draft.end, drinks: draft.drinks };
+    if (!draft.drinks.length) return { p: { action: 'continue', carried: 0, overlap: null }, sim: null, now, soberAt: Infinity, empty: true };
     if (editing) {
       const rounds = state.session.rounds.map((r) => (r.id === editing.id ? cand : r));
       const sim = M.simulate(N.simOpts({ rounds, fed: state.session.fed }, state.profile, now));
@@ -1212,7 +1212,7 @@
     if (i < 0 && by > 0) drinks.push(Object.assign({}, d, { qty: by }));
     else if (i >= 0) drinks[i].qty = Math.min(48, drinks[i].qty + by);
     const kept = drinks.filter((x) => x.qty > 0);
-    if (!kept.length) return;                     // a round always has at least one drink
+    if (!kept.length && editing) return;          // an edited round keeps at least one drink (use Remove round)
     setDraft({ drinks: kept });
   }
   function renderLateDrinks() {
@@ -1254,16 +1254,44 @@
     $('#fromVal').textContent = (draft.start < atToday(0) ? dayLabel(draft.start) + ' ' : '') + fmtTime(draft.start);
     $('#untilVal').textContent = draft.live || draft.end >= now ? 'Now' : (draft.end < atToday(0) ? dayLabel(draft.end) + ' ' : '') + fmtTime(draft.end);
     renderLateDrinks();
-    const others = v.p.action === 'continue' ? state.session.rounds.filter((r) => !editing || r.id !== editing.id).map((r) => ({ start: r.start, end: N.endOf(r, now) })) : [];
+    const others = v.p.action === 'continue' && !v.empty ? state.session.rounds.filter((r) => !editing || r.id !== editing.id).map((r) => ({ start: r.start, end: N.endOf(r, now) })) : [];
     DryDial.render($('#dial'), { round: { start: draft.start, end: draft.end }, others, soberAt: v.soberAt, now, tone: hist ? 'history' : 'amber' });
-    const clear = v.soberAt <= now, unknown = !known(v.soberAt);
-    $('#dlKicker').textContent = unknown ? "Can't estimate" : hist ? 'That night, sober at' : clear ? 'Sober since' : 'Fully sober at';
-    $('#dlTime').textContent = fmtTime(v.soberAt);
+    const clear = v.soberAt <= now, unknown = !known(v.soberAt) && !v.empty;
+    $('#dlKicker').textContent = v.empty ? 'Fully sober at' : unknown ? "Can't estimate" : hist ? 'That night, sober at' : clear ? 'Sober since' : 'Fully sober at';
+    $('#dlTime').textContent = v.empty ? '--:--' : fmtTime(v.soberAt);
     const { h, m } = dur(v.soberAt - now);
-    $('#dlTag').textContent = unknown ? 'More than the model can follow' : hist ? dayLabel(draft.start) + ' · History' : clear ? 'Already clear' : dayLabel(v.soberAt) + ' · ' + h + ' h ' + pad(m) + ' m';
-    $('#lateAdd').textContent = editing ? 'Save round' : hist ? 'Save to History'
+    $('#dlTag').textContent = v.empty ? 'Add a drink to see it' : unknown ? 'More than the model can follow' : hist ? dayLabel(draft.start) + ' · History' : clear ? 'Already clear' : dayLabel(v.soberAt) + ' · ' + h + ' h ' + pad(m) + ' m';
+    const total = draft.drinks.reduce((n, d) => n + d.qty, 0);
+    $('#lateHint').textContent = v.empty ? 'Tap a drink to add it. Tap it again for each extra one.'
+      : total + (total === 1 ? ' drink' : ' drinks') + ', ' + fmtTime(draft.start) + ' to ' + (draft.live || draft.end >= now ? 'now' : fmtTime(draft.end));
+    $('#fromTime').value = timeVal(draft.start);
+    if (document.activeElement !== $('#untilTime')) $('#untilTime').value = timeVal(draft.end);
+    $('#lateAdd').disabled = v.empty;
+    $('#lateAdd').textContent = v.empty ? 'Choose your drinks' : editing ? 'Save round' : hist ? 'Save to History'
       : v.p.action === 'continue' && state.session.rounds.length ? 'Add round · continues tonight' : 'Add round to tonight';
   }
+  const timeVal = (ms) => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  /** A typed start time means the latest moment with that clock time that is not in the future. */
+  function startFromTime(v) {
+    const [h, m] = v.split(':').map(Number), now = Date.now();
+    const d = new Date(now); d.setHours(h, m, 0, 0);
+    return d.getTime() > now ? d.getTime() - 24 * HOUR : d.getTime();
+  }
+  /** A typed stop time is the first moment after the start with that clock time, never after now. */
+  function endFromTime(v) {
+    const [h, m] = v.split(':').map(Number), now = Date.now();
+    const d = new Date(draft.start); d.setHours(h, m, 0, 0);
+    let t = d.getTime();
+    if (t <= draft.start) t += 24 * HOUR;
+    return Math.min(t, now);
+  }
+  function wireTime(id, apply) {
+    const el = $(id);
+    el.addEventListener('change', () => { if (el.value) apply(el.value); });
+    el.addEventListener('click', () => { try { el.showPicker(); } catch (e) { /* the browser's own control still opens */ } });
+  }
+  wireTime('#fromTime', (v) => setDraft({ start: startFromTime(v) }));
+  wireTime('#untilTime', (v) => setDraft({ end: endFromTime(v) }));
   function showLateMain() {
     $('#lateMain').hidden = false; $('#lateOverlap').hidden = true; $('#lateBack').hidden = true;
     $('#lateTitle').textContent = editing ? 'Edit round' : 'Log earlier drinks';
@@ -1300,6 +1328,7 @@
   }
   /** Add the draft. choice answers an overlap with a round already on the tab. */
   function commitLate(choice) {
+    if (!draft.drinks.length) return;                // nothing to add yet
     const now = Date.now();
     const cand = { start: draft.start, end: draft.end, drinks: draft.drinks, late: true };
     const p = N.place(state.session, state.profile, cand, now);

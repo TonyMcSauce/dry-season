@@ -48,8 +48,8 @@
     el('g', { class: 'dl-others' }, svg);
     ring('dl-tail', svg);
     ring('dl-arc', svg);
-    el('circle', { class: 'dl-handle start', r: 11, cx: C, cy: C - R }, svg);
-    el('circle', { class: 'dl-handle end', r: 11, cx: C, cy: C - R }, svg);
+    el('circle', { class: 'dl-handle start', r: 6, cx: C, cy: C - R }, svg);
+    el('circle', { class: 'dl-handle end', r: 6, cx: C, cy: C - R }, svg);
     el('circle', { class: 'dl-moon', r: 5, cx: C, cy: C - R }, svg);
     el('circle', { class: 'dl-now', r: 3.5, cx: C, cy: C - 70 }, svg);
     svg.dataset.built = '1';
