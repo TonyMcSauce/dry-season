@@ -1397,6 +1397,44 @@
   $('#ovExtra').addEventListener('click', () => commitLate('extra'));
   $('#lateAll').addEventListener('click', () => { pickFor = 'late'; buildList(); showList(); sheet.showModal(); });
 
+  // Pull a sheet down by its handle or header to close it
+  document.querySelectorAll('dialog.sheet').forEach((dlg) => {
+    const zones = [dlg.querySelector('.grab'), dlg.querySelector('.sheet-head')].filter(Boolean);
+    zones.forEach((z) => z.classList.add('grab-zone'));
+    let drag = null;
+    const end = (e, cancelled) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      const dy = Math.max(0, d.dy), v = dy / Math.max(1, e.timeStamp - d.t0);
+      const h = dlg.getBoundingClientRect().height;
+      const close = !cancelled && d.moved && (dy > h * 0.3 || (v > 0.5 && dy > 24));
+      if (close && !reduceMotionPref()) {
+        const a = dlg.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(' + h + 'px)' }], { duration: 180, easing: 'ease-out', fill: 'forwards' });
+        a.onfinish = () => { dlg.close(); dlg.style.transform = ''; a.cancel(); };
+      } else if (close) { dlg.close(); dlg.style.transform = ''; }
+      else if (dy > 0) {
+        const a = dlg.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        a.onfinish = () => { dlg.style.transform = ''; };
+        dlg.style.transform = '';
+      } else dlg.style.transform = '';
+    };
+    zones.forEach((z) => {
+      z.addEventListener('pointerdown', (e) => {
+        if (e.button > 0 || e.target.closest('button, a, input, select')) return;
+        drag = { y0: e.clientY, t0: e.timeStamp, dy: 0, moved: false };
+        try { z.setPointerCapture(e.pointerId); } catch (err) { /* fine without capture */ }
+      });
+      z.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        drag.dy = e.clientY - drag.y0;
+        if (Math.abs(drag.dy) > 4) drag.moved = true;
+        dlg.style.transform = 'translateY(' + Math.max(0, drag.dy) + 'px)';
+      });
+      z.addEventListener('pointerup', (e) => end(e, false));
+      z.addEventListener('pointercancel', (e) => end(e, true));
+    });
+  });
+
   // Toast
   let toastT;
   let undoFn = null;
