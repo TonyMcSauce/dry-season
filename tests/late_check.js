@@ -390,6 +390,28 @@ const checks = [
     await page.close();
   }]
   ,
+  ['a sheet closes when you pull its handle down, springs back on a short pull, and the page behind stays put', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    await page.click('#settingsBtn');
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('settings')).overscrollBehaviorY), 'contain');
+    const pull = async (dy) => {
+      const b = await page.locator('#settings .grab').boundingBox();
+      const x = b.x + b.width / 2, y = b.y + b.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down();
+      await page.mouse.move(x, y + dy / 2, { steps: 3 }); await page.mouse.move(x, y + dy, { steps: 3 });
+      await page.mouse.up();
+      await page.waitForTimeout(500);
+    };
+    await pull(30);
+    assert.equal(await page.evaluate(() => document.getElementById('settings').open), true, 'a short pull keeps it open');
+    assert.equal(await page.evaluate(() => document.getElementById('settings').style.transform), '');
+    await pull(400);
+    assert.equal(await page.evaluate(() => document.getElementById('settings').open), false, 'a long pull closes it');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
   ['Help and Settings open from the top bar; Appearance lives in Settings', async (browser, url) => {
     const { page, errors } = await open(browser, url, EMPTY);
     await page.getByRole('button', { name: 'How Dry Season works' }).first().click();

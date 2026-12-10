@@ -241,6 +241,11 @@ footer{padding:36px var(--gutter) 40px;color:var(--muted);font-size:.85rem;text-
 
 /* Sheet */
 dialog.sheet[open]{animation:sheetUp .34s cubic-bezier(.2,.8,.2,1)}
+/* A sheet never hands its scroll to the page behind it, and the page stays put while one is open. */
+dialog.sheet{overscroll-behavior:contain}
+html:has(dialog.sheet[open]),body:has(dialog.sheet[open]){overflow:hidden;overscroll-behavior:none}
+/* The handle and header are for dragging the sheet down: the browser must not scroll from them. */
+.grab-zone{touch-action:none;cursor:grab}
 /* Late logging: the dial */
 .late-open{margin-top:12px}
 .late-main{padding:4px var(--gutter) 22px;display:grid;gap:16px}
@@ -322,7 +327,8 @@ dialog.sheet[open]{animation:sheetUp .34s cubic-bezier(.2,.8,.2,1)}
 @media (prefers-reduced-motion: reduce){.ov-lens,.night-note{animation:none}.late.leaving{transition:none}}
 @media (prefers-reduced-motion: reduce){.dl-arc,.dl-tail,.dl-other,.dl-handle,.dl-moon,.dl-now,.dial-wrap::before{transition:none}}
 @keyframes sheetUp{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
-.grab{width:40px;height:5px;border-radius:9px;background:var(--line);margin:8px auto 0}
+.grab{width:40px;height:5px;border-radius:9px;background:var(--line);margin:8px auto 0;position:relative}
+.grab::after{content:"";position:absolute;inset:-12px -30px -12px -30px}
 .icon-btn{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:transparent;display:grid;place-items:center;font-size:1.2rem}
 .pick-group h4{margin:0 0 6px;font-size:.88rem;color:var(--muted);font-weight:600}
 .cfg-note{margin:-8px 0 0;color:var(--ink-amber);font-size:.9rem}
