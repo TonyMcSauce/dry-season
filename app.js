@@ -880,7 +880,7 @@
     renderCfg();
     toast(on ? pick.name + ' ' + pick.ml + ' ml pinned to Favourites' : pick.name + ' ' + pick.ml + ' ml unpinned');
   });
-  $('#cfgAbv').addEventListener('input', (e) => { pick.abv = parseFloat(e.target.value) || 0; renderCfg(); });
+  $('#cfgAbv').addEventListener('input', (e) => { pick.abv = parseFloat(e.target.value); renderCfg(); });   // a blank strength is unknown, never 0%
   $('#cfgMl').addEventListener('input', (e) => { pick.ml = parseFloat(e.target.value) || 0; renderCfg(); });
   $('#cfgName').addEventListener('input', (e) => { pick.name = e.target.value; });
   $('#qtyMinus').addEventListener('click', () => { pick.qty = Math.max(1, pick.qty - 1); renderCfg(); });
@@ -1243,9 +1243,10 @@
       const sim = M.simulate(N.simOpts({ rounds, fed: state.session.fed }, state.profile, now));
       return { p: { action: 'continue', carried: 0, overlap: null }, sim, now, soberAt: sim.G > 0 ? sim.clear : draft.end };
     }
-    const p = N.place(state.session, state.profile, cand, now);
-    const rounds = p.action === 'continue' ? state.session.rounds.concat([cand]) : [cand];
-    const sim = M.simulate(N.simOpts({ rounds, fed: state.session.fed }, state.profile, now));
+    const p = N.place(state.session, state.profile, cand, now, state.history);
+    const back = p.recall.reduce((a, h) => a.concat(h.rounds), []);
+    const rounds = (p.action === 'continue' ? state.session.rounds : []).concat(back, [cand]);
+    const sim = M.simulate(N.simOpts({ rounds, fed: state.session.fed || p.recall.some((h) => h.fed) }, state.profile, now));
     return { p, sim, now, soberAt: sim.G > 0 ? sim.clear : draft.end };
   }
   function chipRow(box, list, key) {
@@ -1308,7 +1309,9 @@
     $('#fromVal').textContent = (draft.start < atToday(0) ? dayLabel(draft.start) + ' ' : '') + fmtTime(draft.start);
     $('#untilVal').textContent = draft.live || draft.end >= now ? 'Now' : (draft.end < atToday(0) ? dayLabel(draft.end) + ' ' : '') + fmtTime(draft.end);
     renderLateDrinks();
-    const others = v.p.action === 'continue' && !v.empty ? state.session.rounds.filter((r) => !editing || r.id !== editing.id).map((r) => ({ start: r.start, end: N.endOf(r, now) })) : [];
+    const back = (v.p.recall || []).reduce((a, h) => a.concat(h.rounds), []);
+    const others = v.empty ? [] : (v.p.action === 'continue' ? state.session.rounds : []).concat(back)
+      .filter((r) => !editing || r.id !== editing.id).map((r) => ({ start: r.start, end: N.endOf(r, now) }));
     DryDial.render($('#dial'), { round: { start: draft.start, end: draft.end }, others, soberAt: v.soberAt, now, tone: hist ? 'history' : 'amber' });
     const clear = v.soberAt <= now, unknown = !known(v.soberAt) && !v.empty;
     $('#dlKicker').textContent = v.empty ? 'Fully sober at' : unknown ? "Can't estimate" : hist ? 'That night, sober at' : clear ? 'Sober since' : 'Fully sober at';
@@ -1370,10 +1373,11 @@
     save();
     handOff(true);
   }
-  function showOverlap(ov) {
-    const r = state.session.rounds.find((x) => x.id === ov.roundId);
+  function showOverlap(ov, recall) {
+    const tab = state.session.rounds.find((x) => x.id === ov.roundId);
+    const r = tab || recall.reduce((a, h) => a.concat(h.rounds), []).find((x) => x.id === ov.roundId);
     const end = r.end == null ? 'now' : fmtTime(Math.max(r.end, draft.end));
-    $('#ovText').textContent = 'Your new round (' + fmtTime(draft.start) + ' to ' + fmtTime(draft.end) + ') overlaps a round already on tonight\'s tab, from '
+    $('#ovText').textContent = 'Your new round (' + fmtTime(draft.start) + ' to ' + fmtTime(draft.end) + ') overlaps a round already ' + (tab ? 'on tonight\'s tab' : 'in History') + ', from '
       + fmtTime(ov.from) + ' to ' + fmtTime(ov.to) + '. We don\'t want to count anything twice.';
     $('#ovSameSub').textContent = 'Merge them into one round, ' + fmtTime(Math.min(r.start, draft.start)) + ' to ' + end;
     $('#lateMain').hidden = true; $('#lateOverlap').hidden = false; $('#lateBack').hidden = false;
@@ -1385,15 +1389,17 @@
     if (!draft.drinks.length) return;                // nothing to add yet
     const now = Date.now();
     const cand = { start: draft.start, end: draft.end, drinks: draft.drinks, late: true };
-    const p = N.place(state.session, state.profile, cand, now);
-    if (p.overlap && !choice) { showOverlap(p.overlap); return; }
+    const p = N.place(state.session, state.profile, cand, now, state.history);
+    if (p.overlap && !choice) { showOverlap(p.overlap, p.recall); return; }
     const hadRounds = state.session.rounds.length > 0;
     const r = N.addRound(state, cand, now, choice);
     state = r.state;
     if (r.outcome.action !== 'history') state.session = Object.assign({}, state.session, { loggedAt: now });
     save();
     const o = r.outcome;
-    nightNote = o.action === 'history' ? ['Saved to History.', 'That night does not change tonight\'s numbers.']
+    nightNote = o.recalled && o.action === 'history' ? ['Added to that night in History.', 'The rounds are worked out together, and that night does not change tonight\'s numbers.']
+      : o.recalled ? ['An earlier night still counts.', 'Its alcohol runs into this round, so it is back from History and both are worked out together.']
+      : o.action === 'history' ? ['Saved to History.', 'That night does not change tonight\'s numbers.']
       : o.action === 'fresh' && o.archived ? ['A fresh night.', 'Your earlier drinks had cleared, so that night is saved in History.']
       : o.action === 'continue' && hadRounds && o.carried >= M.CLEAR ? ['This round continues tonight.', 'At ' + fmtTime(cand.start) + ' you still had ' + fmtBac(o.carried) + ' from earlier, so it counts on top.']
       : null;

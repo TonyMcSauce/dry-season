@@ -974,6 +974,43 @@ const checks = [
     assert.equal(alerts, 0, 'no browser alert boxes');
     assert.deepEqual(errors, []);
     await page.close();
+  }],
+  ['never clear too early: a blank strength is refused, and last night in two rounds counts as one', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    const stored = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('dryseason.v1')); return s ? [s.session.rounds.length, s.history.length] : [0, 0]; });
+    await page.click('#openPicker');
+    await page.locator('#sheet .pick', { hasText: 'Heineken' }).first().click();
+    await page.fill('#cfgAbv', '');
+    assert.match(await text(page, '#cfgGrams'), /Check the numbers/);
+    await page.click('#cfgAdd');
+    assert.match(await text(page, '#toast'), /Check the strength and size/);
+    assert.deepEqual(await stored(), [0, 0], 'no 0% drink');
+    await page.click('#sheetClose');
+    // 08:00 the next morning, last night logged as two rounds
+    await page.clock.setFixedTime(new Date(2026, 10, 24, 8, 0));
+    await page.reload(); await page.waitForTimeout(400);
+    const lateRound = async (from, until) => {
+      await page.getByRole('button', { name: 'Log earlier drinks' }).click(); await page.waitForTimeout(300);
+      await page.locator('#fromChips .chip', { hasText: 'Last night' }).click();
+      await page.evaluate(([f, u]) => { for (const [id, v] of [['fromTime', f], ['untilTime', u]]) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change')); } }, [from, until]);
+      for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Add one Heineken 330 ml' }).click();
+    };
+    await lateRound('20:00', '23:00');
+    assert.equal((await text(page, '#lateAdd')).trim(), 'Save to History');
+    await page.click('#lateAdd'); await lateClosed(page);
+    assert.deepEqual(await stored(), [0, 1]);
+    await lateRound('23:00', '02:00');
+    assert.equal((await text(page, '#lateAdd')).trim(), 'Add round to tonight', 'the button already knows');
+    await page.click('#lateAdd'); await lateClosed(page);
+    assert.deepEqual(await stored(), [2, 0]);
+    assert.match(await text(page, '#nightNote'), /earlier night still counts/);
+    // the same times again: ask, never count twice or replace
+    await lateRound('20:00', '23:00'); await page.click('#lateAdd');
+    assert.equal(await page.locator('#lateOverlap').isVisible(), true);
+    await page.click('#ovSame'); await lateClosed(page);
+    assert.deepEqual(await stored(), [2, 0]);
+    assert.deepEqual(errors, []);
+    await page.close();
   }]
 ];
 

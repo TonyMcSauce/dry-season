@@ -3,9 +3,14 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '7.0.1';
+self.DRY_VERSION = '7.0.2';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '7.0.2', items: [
+    'Important fix: earlier drinks merged into a round that was still going could make the next night look clear far too early. That round now ends by itself, as it should.',
+    'Last night logged as two or more rounds is now worked out as one night, so alcohol that is still on board always counts.',
+    'A drink with an empty strength box is no longer added as 0%. The app asks you to check it first.'
+  ] },
   { v: '7.0.1', items: [
     'Starting a new night now asks properly. You can save the night first, see if you still have alcohol on board, and undo it if you change your mind.',
     'Removing a round asks the same way, and has Undo too.'

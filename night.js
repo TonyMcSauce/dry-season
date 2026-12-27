@@ -65,33 +65,62 @@
    * 4. tonight is empty                                -> continue
    * 5. it started after tonight cleared                -> fresh
    * 6. an earlier, separate session today              -> history
+   * The new round is judged together with any past night its alcohol runs into (recall).
    */
-  function place(session, profile, cand, now) {
-    const rounds = session.rounds;
-    const cRounds = [{ start: cand.start, end: cand.end, drinks: cand.drinks }];
-    const cClear = clearOf(simRounds(cRounds, session, profile, now), cRounds, now);
-    const out = (action, carried, overlap) => ({ action, carried: carried || 0, overlap: overlap || null });
+  function place(session, profile, cand, now, history) {
+    const cRound = { start: cand.start, end: cand.end, drinks: cand.drinks };
+    const simmed = (rounds) => {
+      const sim = simRounds(rounds, session, profile, now);
+      return { rounds, sim, start: Math.min.apply(null, rounds.map((r) => r.start)), clear: clearOf(sim, rounds, now) };
+    };
+    const touches = (a, b) => a.clear > b.start && b.clear > a.start;
+    const tonight = session.rounds.length ? simmed(session.rounds) : null;
 
-    if (rounds.length) {
-      const nSim = simRounds(rounds, session, profile, now);
-      const nStart = Math.min.apply(null, rounds.map((r) => r.start));
-      const nClear = clearOf(nSim, rounds, now);
-      if (nClear > cand.start && cClear > nStart) {
-        const cEnd = endOf(cand, now);
-        let overlap = null;
-        for (const r of rounds) {
-          const from = Math.max(r.start, cand.start), to = Math.min(endOf(r, now), cEnd);
-          if (to > from) { overlap = { roundId: r.id, from, to }; break; }
-        }
-        return out('continue', M.bacAt(nSim, cand.start), overlap);
+    // Everything whose alcohol runs into the new round is one night, judged together: tonight's tab, and
+    // nights already in History (they looked clear on their own). A drink being had now never reaches back
+    // into History: there, a new night you started on purpose counts from zero.
+    let group = simmed([cRound]), joined = false;
+    const recall = [], pool = cand.late === false ? [] : pastNights(session, history);
+    for (let more = true; more;) {
+      more = false;
+      if (tonight && !joined && touches(tonight, group)) {
+        joined = more = true;
+        group = simmed(group.rounds.concat(session.rounds));
       }
-      if (cClear > now) return out('fresh');
-      if (dayStart(cand.start) < dayStart(now)) return out('history');
-      return out(cand.start >= nClear ? 'fresh' : 'history');
+      for (const h of pool) {
+        if (recall.includes(h.entry) || !touches(h, group)) continue;
+        recall.push(h.entry); more = true;
+        group = simmed(group.rounds.concat(h.entry.rounds));
+      }
     }
-    if (cClear > now) return out('continue');
+
+    const others = group.rounds.filter((r) => r !== cRound);
+    const cEnd = endOf(cand, now);
+    let overlap = null;
+    for (const r of others) {
+      const from = Math.max(r.start, cand.start), to = Math.min(endOf(r, now), cEnd);
+      if (to > from) { overlap = { roundId: r.id, from, to }; break; }
+    }
+    const carried = others.length ? M.bacAt(simRounds(others, session, profile, now), cand.start) : 0;
+    const out = (action) => ({ action, carried, overlap, recall });
+
+    if (joined) return out('continue');
+    if (group.clear > now) return out(tonight ? 'fresh' : 'continue');
     if (dayStart(cand.start) < dayStart(now)) return out('history');
-    return out('continue');
+    if (!tonight) return out('continue');
+    return out(cand.start >= tonight.clear ? 'fresh' : 'history');
+  }
+
+  /**
+   * Past nights that still have their rounds, each with the stretch it had alcohol on board. A night also on
+   * tonight's tab (saved, then carried on) is left out. One the model could not finish has no clear time, so
+   * it counts for four days after its last drink.
+   */
+  function pastNights(session, history) {
+    const here = new Set(session.rounds.map((r) => r.id));
+    return (history || []).filter((h) => h && Array.isArray(h.rounds) && h.rounds.length && !h.rounds.some((r) => here.has(r.id)))
+      .map((h) => ({ entry: h, start: h.start,
+        clear: Number.isFinite(h.clear) ? h.clear : Math.max.apply(null, h.rounds.map((r) => r.end || r.start)) + 96 * 3600000 }));
   }
 
   const HISTORY_MAX = 20;
@@ -99,6 +128,12 @@
   const byStart = (a, b) => a.start - b.start;
   const copyDrinks = (drinks) => drinks.map((d) => Object.assign({}, d));
   const withSession = (state, patch) => Object.assign({}, state, { session: Object.assign({}, state.session, patch) });
+
+  /** The latest moment we know someone was drinking in these rounds, or null. */
+  function lastKnown(rounds) {
+    const at = rounds.reduce((m, r) => Math.max(m, r.lastAt || 0, r.end || 0, ...r.drinks.map((d) => d.at || 0)), 0);
+    return at || null;
+  }
 
   /** One round covering both windows. Each drink keeps the larger count; none is dropped. */
   function mergeRounds(a, b) {
@@ -111,7 +146,8 @@
     return {
       id: a.id, start: Math.min(a.start, b.start),
       end: a.end == null || b.end == null ? null : Math.max(a.end, b.end),
-      drinks, late: !!(a.late && b.late)
+      drinks, late: !!(a.late && b.late),
+      lastAt: lastKnown([a, b])
     };
   }
 
@@ -158,26 +194,31 @@
    * with a round already on tonight's tab; without one an overlap throws.
    */
   function addRound(state, cand, now, choice) {
-    const p = place(state.session, state.profile, cand, now);
+    const p = place(state.session, state.profile, cand, now, state.history);
     const round = { id: newId(), start: cand.start, end: cand.end == null ? null : cand.end,
       drinks: copyDrinks(cand.drinks), late: cand.late !== false };
-    const outcome = { action: p.action, carried: p.carried, archived: false };
+    const outcome = { action: p.action, carried: p.carried, archived: false, recalled: p.recall.length };
+    if (p.overlap && !choice) throw new Error('overlap choice needed');
+
+    // Past nights that belong with this round come out of History and go wherever it goes.
+    const back = p.recall.reduce((a, h) => a.concat(h.rounds), []);
+    const past = (state.history || []).filter((h) => !p.recall.includes(h));
+    const ate = p.recall.some((h) => h.fed);
+    const withRound = (rounds) => (p.overlap && choice === 'same'
+      ? rounds.map((r) => (r.id === p.overlap.roundId ? mergeRounds(r, round) : r)) : rounds.concat([round])).slice().sort(byStart);
 
     if (p.action === 'history') {
-      const entry = summarize({ rounds: [round], fed: state.session.fed }, state.profile, now);
-      return { state: Object.assign({}, state, { history: pushHistory(state.history, entry) }), outcome };
+      const entry = summarize({ rounds: withRound(back), fed: state.session.fed || ate }, state.profile, now);
+      return { state: Object.assign({}, state, { history: pushHistory(past, entry) }), outcome };
     }
     if (p.action === 'fresh') {
       outcome.archived = state.session.rounds.length > 0;
-      const history = outcome.archived ? pushHistory(state.history, summarize(state.session, state.profile, now)) : state.history;
-      const session = emptyNight([round]);
+      const history = outcome.archived ? pushHistory(past, summarize(state.session, state.profile, now)) : past;
+      const session = Object.assign(emptyNight(withRound(back)), { fed: ate });
       return { state: Object.assign({}, state, { session, history }), outcome };
     }
-    if (p.overlap && !choice) throw new Error('overlap choice needed');
-    let rounds = state.session.rounds;
-    if (p.overlap && choice === 'same') rounds = rounds.map((r) => (r.id === p.overlap.roundId ? mergeRounds(r, round) : r));
-    else rounds = rounds.concat([round]);
-    return { state: withSession(state, { rounds: rounds.slice().sort(byStart) }), outcome };
+    const next = withSession(state, { rounds: withRound(state.session.rounds.concat(back)), fed: !!state.session.fed || ate });
+    return { state: back.length ? Object.assign({}, next, { history: past }) : next, outcome };
   }
 
   const MIN = 60000, HOUR = 3600000;
@@ -412,8 +453,9 @@
    */
   function settle(state, now) {
     const live = liveRound(state.session);
-    if (!live || live.lastAt == null || live.lastAt >= now) return state;
-    const rounds = state.session.rounds.map((r) => (r === live ? Object.assign({}, r, { end: Math.max(r.start, live.lastAt) }) : r));
+    const last = live && lastKnown([live]);
+    if (!last || last >= now) return state;
+    const rounds = state.session.rounds.map((r) => (r === live ? Object.assign({}, r, { end: Math.max(r.start, last) }) : r));
     const sim = simRounds(rounds, state.session, state.profile, now);
     if (clearOf(sim, rounds, now) > now) return state;
     return withSession(state, { rounds });
