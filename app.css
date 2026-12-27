@@ -992,7 +992,8 @@ html.island-float .screen-head{padding-top:calc(env(safe-area-inset-top) + 64px)
   .pick{padding-inline:12px 40px}
   .pick-name{font-size:.94rem;hyphens:auto}
   .v-card{grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr)}
-  .g-read b{font-size:1.4rem}
+  .g-read b{font-size:1.06rem}
+  .g-label{font-size:.62rem}
   .vitals .stats dd{font-size:.8rem}
 }
 :root[data-theme="light"] .tabbar button[aria-current="page"] span{color:#8A470C}
