@@ -1106,17 +1106,29 @@ const checks = [
       const P = WebGL2RenderingContext.prototype, get = P.getParameter;
       P.getParameter = function (n) { return n === 37446 || n === this.RENDERER ? 'Test GPU' : get.call(this, n); };
       ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'].forEach((k) => { P[k] = () => {}; });
+      const sync = P.getSyncParameter;
+      P.getSyncParameter = function (f, n) { return n === this.SYNC_STATUS ? this.SIGNALED : sync.call(this, f, n); };
+      // Its own steady clock, 16 ms a picture, so a slow computer running this test never looks like a slow phone
+      let t = 0, id = 0, due = new Map();
+      performance.now = () => t;
+      window.requestAnimationFrame = (f) => { due.set(++id, f); return id; };
+      window.cancelAnimationFrame = (i) => due.delete(i);
+      setInterval(() => { t += 16; const run = due; due = new Map(); run.forEach((f) => f(t)); }, 16);
+      window.__ticks = () => t;
     });
     await page.addInitScript(() => { let S; Object.defineProperty(self, 'DryScene', { configurable: true, get: () => S, set: (v) => { const c = v.create; v.create = (...a) => (self.__scene = c(...a)); S = v; } }); });
     await page.goto(url);
     await page.evaluate(() => localStorage.setItem('dryseason.app', JSON.stringify({ seenVersion: self.DRY_VERSION, toured: true })));
-    await page.reload(); await page.waitForTimeout(1500);
+    await page.reload(); await page.waitForFunction(() => self.__scene, null, { polling: 100 });
     const tier = () => page.evaluate(() => self.__scene.tier);
+    const frames = async (n) => { const to = await page.evaluate((k) => self.__ticks() + k * 16, n); await page.waitForFunction((x) => self.__ticks() >= x, to, { polling: 50 }); };
+    await frames(60);
     const t0 = await tier(); assert.ok(t0 > 0, 'starts above the simplest version');
-    await page.evaluate(() => document.getElementById('settings').showModal()); await page.waitForTimeout(1200);
-    await page.keyboard.press('Escape'); await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('settings').showModal()); await frames(60);
+    await page.evaluate(() => document.getElementById('settings').close()); await frames(40);
     assert.equal(await tier(), t0, 'after a sheet');
-    await page.click('[data-go=plan]'); await page.waitForTimeout(700); await page.click('[data-go=tonight]'); await page.waitForTimeout(700);
+    const go = (t) => page.evaluate((x) => document.querySelector('[data-go=' + x + ']').click(), t);
+    await go('plan'); await frames(60); await go('tonight'); await frames(40);
     assert.equal(await tier(), t0, 'after another tab');
     await page.close();
   }]
