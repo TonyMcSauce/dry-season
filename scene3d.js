@@ -1,8 +1,9 @@
-/* Dry Season 3D hero: a cold bottle, a refracting glass and your night as the
- * landscape behind them, drawn with three.js (vendor/three.min.js).
+/* Dry Season 3D hero: a cold bottle and a refracting glass standing on the still water of the
+ * pans, with your night glowing along the horizon behind them, drawn with three.js (vendor/three.min.js).
+ * The sky keeps time with your body: the sun goes down with your first drink and comes up when you are clear.
  * Pure helpers (glassLevel, palette, frame) work in Node for tests; create()
  * needs a browser with WebGL and returns null without one, so the page keeps
- * its flat glass. The scene draws only while something moves.
+ * its flat glass. It draws only while on screen, and steps its quality down on a slow phone.
  * Browser: window.DryScene. Node: module.exports.
  */
 (function (root) {
@@ -58,31 +59,139 @@
     return 2 * (o.dist + 5) * Math.tan(17 * Math.PI / 180) * aspect * 1.35;
   }
 
+  // ------------------------------------------------------------------ shaders
+  const NOISE = `
+    float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
+    float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }`;
+
+  const SKY_VERT = 'varying vec3 vDir; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vDir = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }';
+  // Elevation runs from 0 at the horizon to 1 at uSpan radians up: about the top of the hero.
+  const SKY_FRAG = `
+    varying vec3 vDir; uniform vec3 c0, c1, c2, c3, c4, uSun, uMoon; uniform float uSpan, uStars, uTime, uMoonLit, uSunLit, uEnv;
+    ${NOISE}
+    float starField(vec2 uv, float cut){ vec2 id = floor(uv), f = fract(uv) - .5; float h = hash(id); if (h < cut) return 0.;
+      vec2 o = (vec2(hash(id + 3.1), hash(id + 7.7)) - .5) * .7; float d = length(f - o), tw = .62 + .38 * sin(uTime * (.8 + h * 2.4) + h * 90.);
+      return smoothstep(.085, .0, d) * tw * (.35 + .65 * hash(id + 1.3)); }
+    void main(){
+      vec3 d = normalize(vDir); float el = asin(clamp(d.y, -1., 1.)), az = atan(d.x, -d.z), e = clamp(el / uSpan, 0., 1.);
+      vec3 col = mix(c4, c3, smoothstep(0., .16, e)); col = mix(col, c2, smoothstep(.1, .42, e)); col = mix(col, c1, smoothstep(.34, .72, e)); col = mix(col, c0, smoothstep(.62, 1., e));
+      vec3 warm = mix(c3, c4, .55);
+      float sd = acos(clamp(dot(d, uSun), -1., 1.)), up = smoothstep(-.12, .02, uSun.y) * uSunLit;
+      col += warm * (exp(-sd * 9.) * .75 + exp(-sd * 28.) * .8) * up;
+      // thin cloud, drawn out along the horizon and lit from below
+      vec2 cp = vec2(az * 5.5 + uTime * .003, el * 34.); float cl = fbm(cp + fbm(cp * .6) * 1.4);
+      float band = smoothstep(.06, .3, e) * (1. - smoothstep(.55, .95, e)), cloud = smoothstep(.5, .8, cl) * band;
+      vec3 lit = mix(c2 * .55, warm * 1.25, (1. - smoothstep(.1, .75, e)) * (.4 + .6 * exp(-sd * 2.2)));
+      col = mix(col, lit, cloud * .6);
+      if (uStars > .01) {
+        vec2 q = vec2(az, el) * 57.3; float veil = smoothstep(.12, .5, e) * (1. - cloud * .8);
+        float s = starField(q * 1.5, .9) + starField(q * 2.9 + 40., .86) * .55 + starField(q * .62 + 9., .93) * 1.5;
+        float along = q.x * .55 + q.y - 11.; float mw = exp(-along * along / 22.) * (.3 + .9 * fbm(q * .55));
+        col += (vec3(1., .95, .86) * s * 1.15 + vec3(.32, .36, .6) * mw * .2 + starField(q * 5.5, .8) * mw * .5) * uStars * veil;
+      }
+      float disc = 1. - smoothstep(.0215, .0232, sd);
+      col = mix(col, mix(vec3(1., .5, .16), vec3(1., .9, .62), clamp((d.y - uSun.y) / .04 + .55, 0., 1.)) * 1.25, disc * uSunLit);
+      if (uMoonLit > .01) {
+        float md = acos(clamp(dot(d, uMoon), -1., 1.)); vec3 mx = normalize(cross(vec3(0., 1., 0.), uMoon)); vec2 mp = vec2(dot(d, mx), d.y - uMoon.y) / .0245;
+        float sea = smoothstep(.42, .68, fbm(mp * 1.7 + 5.)), limb = sqrt(max(0., 1. - dot(mp, mp)));
+        col += vec3(.55, .66, .95) * (exp(-md * 11.) * .3 + exp(-md * 40.) * .35) * uMoonLit;
+        col = mix(col, mix(vec3(1., .93, .8), vec3(.62, .62, .68), sea * .6) * (.62 + .45 * limb), (1. - smoothstep(.0236, .0248, md)) * uMoonLit);
+      }
+      if (uEnv > .5) { float s = smoothstep(.55, .95, dot(d, normalize(vec3(-.7, .55, .75)))); col += vec3(1., .95, .86) * s * 2.6; col += warm * smoothstep(.75, 1., dot(d, normalize(vec3(.95, .25, -.1)))) * 2.; }
+      col += (hash(gl_FragCoord.xy * .37 + fract(uTime)) - .5) / 190.;
+      gl_FragColor = vec4(max(col, 0.), 1.);
+      #include <encodings_fragment>
+    }`;
+
+  const WATER_VERT = 'uniform mat4 uMat; varying vec4 vUv4; varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vUv4 = uMat * w; gl_Position = projectionMatrix * viewMatrix * w; }';
+  const WATER_FRAG = `
+    uniform sampler2D tRef; uniform vec3 uDeep, uGround; uniform float uTime, uFade, uRing; uniform vec2 uFoot; varying vec4 vUv4; varying vec3 vW;
+    ${NOISE}
+    void main(){
+      vec3 v = cameraPosition - vW; float dist = length(v), cosA = v.y / dist;
+      vec2 p = vW.xz * vec2(.9, 2.6); float t = uTime * .22;
+      float n1 = vnoise(p * 1.6 + vec2(t, -t * .7)) - .5, n2 = vnoise(p * 4.1 - vec2(t * 1.3, t)) - .5;
+      vec2 rip = vec2(n1 + n2 * .5, n1 * .6 - n2);
+      float rd = length((vW.xz - uFoot) * vec2(1., 1.)), rw = exp(-pow((rd - uRing * .85) * 5., 2.)) * exp(-uRing * .9);
+      rip += normalize(vW.xz - uFoot + 1e-4) * sin(rd * 34. - uRing * 26.) * rw * 2.2;
+      float amp = .010 * smoothstep(0., 2.4, dist * .22);
+      vec2 uv = vUv4.xy / vUv4.w + rip * vec2(amp * .55, amp * 1.5);
+      vec3 c = texture2D(tRef, uv).rgb * .4; float b = .0035;
+      c += texture2D(tRef, uv + vec2(0., b)).rgb * .18; c += texture2D(tRef, uv - vec2(0., b)).rgb * .18; c += texture2D(tRef, uv + vec2(b, b * 2.2)).rgb * .12; c += texture2D(tRef, uv - vec2(b, b * 2.2)).rgb * .12;
+      float fres = mix(.5, .97, pow(1. - cosA, 3.));
+      vec3 col = mix(uDeep, c, fres);
+      col = mix(uGround, col, smoothstep(uFade * .15, uFade, gl_FragCoord.y));
+      gl_FragColor = vec4(col, 1.);
+      #include <encodings_fragment>
+    }`;
+
+  // Beer in a vessel. Everything under a level plane is beer, a band above it is foam, the rest is not there,
+  // so the surface stays level while the bottle tips or the phone tilts.
+  const BEER_VERT = 'varying vec3 vW, vN, vV, vL; void main(){ vL = position; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vec4 mv = viewMatrix * w; vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }';
+  const BEER_FRAG = `
+    uniform float uLevel, uFoam, uFoot, uTime, uFizz; uniform vec2 uTilt, uC; uniform vec3 uTop, uLow, uGlow; varying vec3 vW, vN, vV, vL;
+    ${NOISE}
+    void main(){
+      vec2 o = vW.xz - uC; float ang = atan(vL.x, vL.z);
+      float h = vW.y - uLevel - dot(uTilt, o), lace = (vnoise(vec2(ang * 5., 3.)) - .5) * .035;
+      if (h > uFoam) discard;
+      vec3 n = normalize(vN); float face = abs(dot(n, normalize(vV))); vec3 col;
+      if (!gl_FrontFacing) { float b = vnoise(o * 46.) * .5 + vnoise(o * 95.) * .5; col = uFoam > .004 ? vec3(1., .93, .8) * (.62 + .3 * b) : uTop * .7; }
+      else if (h > lace - .012 && uFoam > .004) {
+        float cells = vnoise(vec2(ang * 26., vL.y * 62.)) * .6 + vnoise(vec2(ang * 60., vL.y * 130.)) * .4;
+        col = vec3(1., .95, .85) * (.78 + .3 * cells) * (.6 + .46 * smoothstep(0., .8, face)); col = mix(col, uTop, .3 * (1. - smoothstep(0., .05, h)));
+        col += uGlow * .22 * smoothstep(.1, -.9, n.x);
+      } else {
+        float t = clamp((vW.y - uFoot) / max(.2, uLevel - uFoot), 0., 1.);
+        col = mix(uLow, uTop, smoothstep(0., .95, t)); col *= mix(.38, 1.12, smoothstep(.05, .8, face));
+        col += uGlow * (.55 * smoothstep(.15, -.85, n.x) + .2 * smoothstep(.35, .95, n.x)) * (.45 + .55 * t);
+        if (uFizz > .5) for (int k = 0; k < 2; k++) {
+          float f = float(k), q = 9. + f * 7.; vec2 u = vec2(ang * q, vL.y * (15. + f * 9.)); float id = floor(u.x); u.y -= uTime * (1.1 + hash(vec2(id, f)) * 1.6);
+          vec2 c = floor(u), w = fract(u) - .5; float r = hash(c + f * 9.); float d = length((w - vec2(r - .5, 0.) * .5) * vec2(1., .62));
+          float on = step(.8, r) * smoothstep(.3, .7, face); col += vec3(1., .85, .5) * on * (smoothstep(.15, .09, d) - smoothstep(.1, .03, d) * .7) * .55;
+        }
+        col += uTop * .5 * smoothstep(-.03, 0., h);
+      }
+      gl_FragColor = vec4(col, 1.);
+      #include <encodings_fragment>
+    }`;
+
+  // Each bead of water is a tiny lens: dark at the top, bright at the bottom, with a pinpoint of light.
+  const DEW_VERT = 'varying vec3 vN, vV; void main(){ vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * mat3(instanceMatrix) * normal); gl_Position = projectionMatrix * mv; }';
+  const DEW_FRAG = `
+    varying vec3 vN, vV; uniform vec3 uLight;
+    void main(){ vec3 n = normalize(vN); float f = max(0., dot(n, vV)), low = smoothstep(.35, -.85, n.y);
+      float spec = pow(max(0., dot(n, normalize(vec3(-.45, .62, .64)))), 70.);
+      gl_FragColor = vec4(uLight * low * 1.15 + vec3(1., .97, .9) * spec * 1.8, clamp(.1 + low * .5 + (1. - f) * .28 + spec, 0., 1.));
+      #include <encodings_fragment>
+    }`;
+
   // ------------------------------------------------------------------ the scene
   function create(canvas, host, opts) {
-    const THREE = root.THREE;
-    if (!THREE || !canvas) return null;
+    const THREE = root.THREE, L = root.DryLand;
+    if (!THREE || !L || !canvas) return null;
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({ canvas, antialias: (root.devicePixelRatio || 1) < 2, alpha: false, powerPreference: 'low-power' }); }
+    try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' }); }
     catch (e) { return null; }
     if (!renderer.getContext()) return null;
     if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
-    renderer.setPixelRatio(Math.min(root.devicePixelRatio || 1, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.1;
 
     const reduce = () => !!(opts.reduceMotion && opts.reduceMotion());
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
-    const LOOK = new THREE.Vector3(0.5, 1.2, 0);
-    let pal = palette(opts.tokens());
-    let dirty = true;
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 1200);
+    const LOOK = new THREE.Vector3(0.7, 0, 0);
+    const V3 = (x, y, z) => new THREE.Vector3(x, y, z), col = (c) => new THREE.Color(c);
+    let pal = palette(opts.tokens()), dirty = true, hour = 0, shownHour = -1, envHour = -1;
 
     function canvasTex(w, h, draw) {
       const c = document.createElement('canvas'); c.width = w; c.height = h;
       if (draw) draw(c.getContext('2d'), w, h);
-      const tx = new THREE.CanvasTexture(c); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = 4;
+      const tx = new THREE.CanvasTexture(c); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = 8;
       return tx;
     }
     function radial(stops) {
@@ -91,307 +200,369 @@
         stops.forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
       });
     }
+    const shader = (vert, frag, uniforms, more) => new THREE.ShaderMaterial(Object.assign({ vertexShader: vert, fragmentShader: frag, uniforms, toneMapped: false }, more));
+    // Flat pictures standing in the scene. They blend, yet count as opaque, so the glass can bend the light from them.
+    const picture = (map, more) => new THREE.MeshBasicMaterial(Object.assign({ map, transparent: false, blending: THREE.CustomBlending, depthWrite: false, toneMapped: false }, more));
 
-    // Backdrop: sky, sun, stars, three ranges of hills, an acacia, the ground
-    const skyTex = canvasTex(8, 512);
-    function paintSky() {
-      const g = skyTex.image.getContext('2d'), h = skyTex.image.height;
-      const gr = g.createLinearGradient(0, 0, 0, h);
-      gr.addColorStop(0, mix(pal.sky[0], '#000000', 0.25)); gr.addColorStop(0.35, pal.sky[0]); gr.addColorStop(0.62, pal.sky[1]);
-      gr.addColorStop(0.82, pal.sky[2]); gr.addColorStop(1, pal.sky[3]);
-      g.fillStyle = gr; g.fillRect(0, 0, 8, h); skyTex.needsUpdate = true;
+    // ---- the sky
+    const skyU = { c0: { value: col('#000') }, c1: { value: col('#000') }, c2: { value: col('#000') }, c3: { value: col('#000') }, c4: { value: col('#000') },
+      uSun: { value: V3(0, 0, -1) }, uMoon: { value: V3(0, 0, -1) }, uSpan: { value: 0.3 }, uStars: { value: 1 }, uTime: { value: 0 }, uMoonLit: { value: 0 }, uSunLit: { value: 1 }, uEnv: { value: 0 } };
+    const skyMat = shader(SKY_VERT, SKY_FRAG, skyU, { side: THREE.BackSide, depthWrite: false, depthTest: false });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 32), skyMat); sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+
+    // ---- the land: far hills and bush, a great baobab, an acacia, and a family of elephants
+    const LAND_W = 2048, LAND_H = 256;
+    const strip = (draw) => canvasTex(LAND_W, LAND_H, (g, w, h) => { g.fillStyle = '#FFF'; draw(g, w, h); });
+    const plane = (tex, order) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), picture(tex)); m.renderOrder = order; m.frustumCulled = false; scene.add(m); return m; };
+    const farHills = plane(strip((g, w, h) => {
+      g.beginPath(); g.moveTo(0, h);
+      for (let x = 0; x <= w; x += 8) g.lineTo(x, h - 46 - 34 * Math.sin(x * 0.0042 + 1) - 20 * Math.sin(x * 0.0113 + 2) - 7 * Math.sin(x * 0.031));
+      g.lineTo(w, h); g.fill();
+    }), -9);
+    const farBush = plane(strip((g, w, h) => { L.bush(g, w, h - 6, 44, 4); }), -8);
+    const nearBush = plane(strip((g, w, h) => { L.bush(g, w, h - 2, 26, 9); }), -7);
+    const tree = plane(canvasTex(1024, 1024, (g, w, h) => { g.fillStyle = '#FFF'; L.baobab(g, w * 0.5, h - 2, h * 0.86, 3); }), -5);
+    const tree2 = plane(canvasTex(1024, 768, (g, w, h) => { g.fillStyle = '#FFF'; L.acacia(g, w * 0.5, h - 2, h * 0.92, 5); }), -5);
+    const HERD_W = 1280, HERD_H = 320;
+    const herdTex = canvasTex(HERD_W, HERD_H), herd = plane(herdTex, -3);
+    let stride = 0.1, herdAt = 0.36, herdClock = 1;
+    function paintHerd() {
+      const g = herdTex.image.getContext('2d'); g.clearRect(0, 0, HERD_W, HERD_H); g.fillStyle = '#FFF';
+      L.elephant(g, 1000, HERD_H - 3, 285, stride); L.elephant(g, 610, HERD_H - 3, 245, stride + 0.37); L.elephant(g, 300, HERD_H - 3, 135, stride * 1.5 + 0.7, true);
+      herdTex.needsUpdate = true;
     }
-    const sky = new THREE.Mesh(new THREE.PlaneGeometry(160, 80), new THREE.MeshBasicMaterial({ map: skyTex, depthWrite: false, toneMapped: false }));
-    sky.position.set(0, 18, -50); scene.add(sky);
+    paintHerd();
 
-    const sunMat = new THREE.SpriteMaterial({ map: radial([[0, 'rgba(255,236,190,1)'], [0.18, 'rgba(255,200,120,.95)'], [0.45, 'rgba(242,140,60,.35)'], [1, 'rgba(242,120,40,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const sun = new THREE.Sprite(sunMat); sun.position.set(3.2, -0.4, -36); sun.scale.set(11, 11, 1); scene.add(sun);
-
-    const sp = [];
-    for (let i = 0; i < 260; i++) sp.push((Math.random() - 0.5) * 130, 14 + Math.random() * 34, -48);
-    const starGeo = new THREE.BufferGeometry(); starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
-    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.16, transparent: true, opacity: 0.75, depthWrite: false }));
-    scene.add(stars);
-
-    const hillMats = [];
-    function hills(z, amp, base, seed, width) {
-      const s = new THREE.Shape(); const W = width;
-      s.moveTo(-W, -6);
-      for (let i = 0; i <= 60; i++) {
-        const x = -W + (2 * W) * i / 60;
-        s.lineTo(x, base + amp * (0.55 * Math.sin(x * 0.18 + seed) + 0.3 * Math.sin(x * 0.47 + seed * 2.1) + 0.15 * Math.sin(x * 1.1 + seed * 3)));
-      }
-      s.lineTo(W, -6); s.lineTo(-W, -6);
-      const mat = new THREE.MeshBasicMaterial({ toneMapped: false }); hillMats.push(mat);
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat); m.position.z = z; scene.add(m);
-    }
-    hills(-34, 1.6, 0.6, 1.3, 75); hills(-22, 1.2, 0.2, 4.1, 55); hills(-12, 0.7, -0.15, 7.7, 34);
-
-    const acaciaMat = new THREE.MeshBasicMaterial({ toneMapped: false });
-    const acacia = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 1.5, 6), acaciaMat); trunk.position.y = 0.75; acacia.add(trunk);
-    [-0.35, 0.3].forEach((x) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.8, 5), acaciaMat); b.position.set(x / 2, 1.1, 0); b.rotation.z = -x * 1.6; acacia.add(b); });
-    [[0, 1.62, 1.5, 0.22], [-0.7, 1.5, 0.9, 0.18], [0.7, 1.55, 0.95, 0.18], [0.1, 1.78, 0.9, 0.15]].forEach(([x, y, rx, ry]) => {
-      const c = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 8), acaciaMat); c.scale.set(rx, ry, 0.3); c.position.set(x, y, 0); acacia.add(c);
-    });
-    acacia.position.set(-3.6, -0.25, -9); acacia.scale.setScalar(1.2); scene.add(acacia);
-
-    // The ground is exactly the page ground up close, so the hero meets the page without a seam,
-    // and warms toward the horizon like land in the last light.
-    const groundTex = canvasTex(4, 256);
-    // A plain vertical gradient: no mipmaps or anisotropy, which sample it badly at this grazing angle
-    groundTex.anisotropy = 1; groundTex.generateMipmaps = false; groundTex.minFilter = THREE.LinearFilter;
-    const groundMat = new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false });
-    function paintGround() {
-      // Canvas top is the far edge. Exact page ground up close, warming toward the horizon.
-      const g = groundTex.image.getContext('2d'), h = groundTex.image.height;
-      const gr = g.createLinearGradient(0, 0, 0, h);
-      // The visible ground runs from about 0.2 (behind the far hill) to 0.55 (the hero's bottom edge).
-      gr.addColorStop(0, mix(pal.sky[3], pal.ground, 0.15)); gr.addColorStop(0.2, mix(pal.sky[3], pal.ground, 0.3));
-      gr.addColorStop(0.32, mix(pal.sky[2], pal.ground, 0.25)); gr.addColorStop(0.42, mix(pal.sky[2], pal.ground, 0.5));
-      gr.addColorStop(0.5, mix(pal.sky[2], pal.ground, 0.8)); gr.addColorStop(0.55, pal.ground); gr.addColorStop(1, pal.ground);
-      g.fillStyle = gr; g.fillRect(0, 0, 4, h); groundTex.needsUpdate = true;
-    }
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), groundMat);
-    ground.rotation.x = -Math.PI / 2; ground.position.z = 0; scene.add(ground);
-
-    // Your night as the nearest range of hills
-    const bacTex = canvasTex(1024, 320);
-    const bacPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: bacTex, transparent: true, depthWrite: false, toneMapped: false }));
-    const BAC_PAD = Math.round((1024 - 1024 / 1.35) / 2);   // the plane is wider than the view so it can slide; draw the night in the visible middle
-    // Hidden until there is a night to draw: an unpainted texture renders as solid black
-    bacPlane.position.z = -5; bacPlane.visible = false; scene.add(bacPlane);
+    // ---- your night, a ridge of light along the horizon
+    const NW = 2048, NH = 512, bacTex = canvasTex(NW, NH);
+    const bacPlane = plane(bacTex, -4), PAD = Math.round((NW - NW / 1.35) / 2);
+    bacPlane.visible = false;                     // hidden until there is a night to draw
+    const NIGHT_Z = -20;
     let bacKey = '', bacGeom = null;
 
-    // Lights and the sunset as the environment the glass reflects
-    scene.add(new THREE.HemisphereLight(0xffc98a, 0x1a120c, 0.55));
-    const rim = new THREE.DirectionalLight(0xffb066, 2.2); rim.position.set(3, 2.2, -6); scene.add(rim);
-    const key = new THREE.DirectionalLight(0xfff1dc, 0.9); key.position.set(-3, 4, 5); scene.add(key);
-    const fillLight = new THREE.PointLight(0xff9a3c, 0.8, 8); fillLight.position.set(1.5, 0.8, 1.5); scene.add(fillLight);
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    // ---- the water: a true mirror, drawn from under the surface each frame
+    const refTarget = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 4 });
+    const refCam = new THREE.PerspectiveCamera(), refMat = new THREE.Matrix4();
+    const waterU = { tRef: { value: refTarget.texture }, uMat: { value: refMat }, uDeep: { value: col('#0A1020') }, uGround: { value: col(pal.ground) }, uTime: { value: 0 }, uFade: { value: 100 }, uRing: { value: 9 }, uFoot: { value: new THREE.Vector2() } };
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1000), shader(WATER_VERT, WATER_FRAG, waterU));
+    water.rotation.x = -Math.PI / 2; water.position.set(0, 0, -480); water.renderOrder = -6; water.material.depthWrite = false; scene.add(water);
+    const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    function renderMirror() {
+      // The camera under the water, looking up: position and aim flipped in y, with its own up turned over so nothing is inside out
+      const e = camera.position, dir = V3(0, 0, -1).applyQuaternion(camera.quaternion), up = V3(0, 1, 0).applyQuaternion(camera.quaternion);
+      refCam.position.set(e.x, -e.y, e.z); refCam.up.set(-up.x, up.y, -up.z);
+      refCam.lookAt(e.x + dir.x, -e.y - dir.y, e.z + dir.z); refCam.updateMatrixWorld();
+      refCam.projectionMatrix.copy(camera.projectionMatrix); refCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+      refMat.copy(BIAS).multiply(refCam.projectionMatrix).multiply(refCam.matrixWorldInverse);
+      const tm = renderer.toneMapping, enc = renderer.outputEncoding;
+      water.visible = shadows.visible = false; renderer.toneMapping = THREE.NoToneMapping; renderer.outputEncoding = THREE.LinearEncoding;
+      renderer.setRenderTarget(refTarget); renderer.clear(); renderer.render(scene, refCam); renderer.setRenderTarget(null);
+      renderer.toneMapping = tm; renderer.outputEncoding = enc; water.visible = shadows.visible = true;
+    }
+
+    // ---- light, and the sky as what the glass reflects
+    const hemi = new THREE.HemisphereLight(0xffc98a, 0x141a2c, 0.7); scene.add(hemi);
+    const rim = new THREE.DirectionalLight(0xffb066, 2.6); rim.position.set(-5, 2, -5); scene.add(rim);
+    const key = new THREE.DirectionalLight(0xfff1dc, 1.5); key.position.set(-3, 4, 6); scene.add(key);
+    const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
+    const envMat = shader(SKY_VERT, SKY_FRAG, Object.assign({}, skyU, { uSpan: { value: 1.2 }, uStars: { value: 0 }, uEnv: { value: 1 } }), { side: THREE.BackSide });
+    envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 24), envMat));
+    let envTarget = null;
     function buildEnv() {
-      const env = new THREE.Scene();
-      env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide })));
-      const s = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); s.position.set(6, 0.5, -7); env.add(s);
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(6, 2.5), new THREE.MeshBasicMaterial({ color: 0xfff4e4, side: THREE.DoubleSide })); win.position.set(-6, 4, 4); win.lookAt(0, 0, 0); env.add(win);
-      if (scene.environment) scene.environment.dispose();
-      scene.environment = pmrem.fromScene(env, 0.02).texture;
+      const old = envTarget; envTarget = pmrem.fromScene(envScene, 0.01); scene.environment = envTarget.texture; if (old) old.dispose();
     }
 
-    // The glass: one profile spun round, outer wall up, over the lip, inner wall down
-    const GX = 1.05, GZ = 0.25, GH = 1.7, RB = 0.34, RT = 0.47, WALL = 0.03, BASE = 0.12;
-    const rIn = (y) => RB - WALL + (RT - RB) * (y / GH);
-    const glassPts = [[0, 0], [RB - 0.02, 0], [RB, 0.03], [RT, GH], [RT - 0.012, GH + 0.012], [RT - WALL, GH], [rIn(BASE), BASE], [0, BASE]].map(([x, y]) => new THREE.Vector2(x, y));
+    // ---- the vessels: smooth profiles spun round
+    const curve = (pts, n) => new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(n || 90);
+    const lathe = (pts, seg) => new THREE.LatheGeometry(pts, seg || 96);
+    const radiusOf = (pts) => (y) => { for (let i = 1; i < pts.length; i++) if (pts[i].y >= y) { const a = pts[i - 1], b = pts[i]; return a.x + (b.x - a.x) * (b.y > a.y ? (y - a.y) / (b.y - a.y) : 0); } return pts[pts.length - 1].x; };
+    const beerMaterial = () => shader(BEER_VERT, BEER_FRAG, { uLevel: { value: 0 }, uFoam: { value: 0 }, uFoot: { value: 0 }, uTime: { value: 0 }, uFizz: { value: 0 }, uTilt: { value: new THREE.Vector2() }, uC: { value: new THREE.Vector2() },
+      uTop: { value: col('#FFA51F') }, uLow: { value: col('#B0480A') }, uGlow: { value: col('#FFC45A') } }, { side: THREE.DoubleSide });
+    const clearGlass = (o) => new THREE.MeshPhysicalMaterial(Object.assign({ color: 0xffffff, roughness: 0.015, transmission: 1, thickness: 0.12, ior: 1.45, specularIntensity: 1, envMapIntensity: 0.85, clearcoat: 0.5, clearcoatRoughness: 0.02 }, o));
+
+    // The glass: a tall pilsner with a heavy foot
+    const GX = 0.3, GZ = 0.42, GH = 1.72, WALL = 0.026, BASE = 0.15;
+    const outer = curve([[0.3, 0.02], [0.292, 0.1], [0.268, 0.2], [0.29, 0.42], [0.352, 0.8], [0.402, 1.15], [0.418, 1.45], [0.412, GH]], 80);
+    const rOut = radiusOf(outer), rIn = (y) => rOut(y) - WALL;
     const glassGroup = new THREE.Group(); glassGroup.position.set(GX, 0, GZ); scene.add(glassGroup);
-    glassGroup.add(new THREE.Mesh(new THREE.LatheGeometry(glassPts, 72), new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, roughness: 0.03, transmission: 1, thickness: 0.18, ior: 1.5, specularIntensity: 1, envMapIntensity: 1.8, clearcoat: 1, clearcoatRoughness: 0.05
-    })));
-    const beerMat = new THREE.MeshStandardMaterial({ color: 0xf0a12e, emissive: 0x9a4a08, emissiveIntensity: 0.55, roughness: 0.25 });
-    const foamMat = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.9, emissive: 0x6a5a44, emissiveIntensity: 0.25 });
-    let beer = null, foam = null, level = 0, shownLevel = -1;
+    const wall = [new THREE.Vector2(0, 0), new THREE.Vector2(0.28, 0)].concat(outer, [new THREE.Vector2(rOut(GH) - WALL / 2, GH + 0.012)]);
+    for (let i = 60; i >= 0; i--) { const y = BASE + (GH - BASE) * i / 60; wall.push(new THREE.Vector2(rIn(y) * (i < 3 ? 0.9 + i * 0.033 : 1), y)); }
+    wall.push(new THREE.Vector2(0, BASE - 0.02));
+    const glassMesh = new THREE.Mesh(lathe(wall, 128), clearGlass()); glassGroup.add(glassMesh);
+    const beerMat = beerMaterial(), beerPts = [new THREE.Vector2(0, BASE + 0.004)];
+    for (let i = 0; i <= 60; i++) { const y = BASE + 0.004 + (GH - BASE - 0.02) * i / 60; beerPts.push(new THREE.Vector2((rIn(y) - 0.003) * (i < 3 ? 0.88 + i * 0.04 : 1), y)); }
+    const beer = new THREE.Mesh(lathe(beerPts, 96), beerMat); beer.visible = false; beerMat.uniforms.uFizz.value = 1; glassGroup.add(beer);
+    let level = 0; const topOf = (f) => BASE + (GH - BASE - 0.16) * f;
     function setLevel(f) {
-      level = Math.max(0, Math.min(1, f));
-      if (Math.abs(level - shownLevel) < 0.002) return;
-      shownLevel = level;
-      [beer, foam].forEach((m) => { if (m) { glassGroup.remove(m); m.geometry.dispose(); } });
-      beer = foam = null;
-      if (level > 0.002) {
-        const top = BASE + (GH - BASE - 0.12) * level;
-        beer = new THREE.Mesh(new THREE.CylinderGeometry(rIn(top) - 0.004, rIn(BASE) - 0.004, top - BASE, 56), beerMat);
-        beer.position.y = BASE + (top - BASE) / 2; glassGroup.add(beer);
-        const fh = 0.03 + 0.11 * Math.min(1, level * 1.4);
-        foam = new THREE.Mesh(new THREE.CylinderGeometry(rIn(top + fh) - 0.004, rIn(top) - 0.004, fh, 56), foamMat);
-        foam.position.y = top + fh / 2; glassGroup.add(foam);
+      level = Math.max(0, Math.min(1, f)); beer.visible = level > 0.002;
+      beerMat.uniforms.uFoam.value = 0.025 + 0.13 * Math.min(1, level * 1.4); dirty = true;
+    }
+
+    // Lime: a wheel painted with its segments, and a slice of it over the rim
+    const limeFace = canvasTex(512, 512, (g, w) => {
+      const c = w / 2; g.translate(c, c);
+      g.fillStyle = '#4E8A1E'; g.beginPath(); g.arc(0, 0, c, 0, 7); g.fill(); g.fillStyle = '#EAF3C4'; g.beginPath(); g.arc(0, 0, c * 0.91, 0, 7); g.fill();
+      for (let i = 0; i < 9; i++) {
+        g.save(); g.rotate(i * Math.PI * 2 / 9);
+        const gr = g.createRadialGradient(0, 0, 10, 0, 0, c * 0.84); gr.addColorStop(0, '#D7EB7C'); gr.addColorStop(0.7, '#A9D13C'); gr.addColorStop(1, '#8FBE2A'); g.fillStyle = gr;
+        g.beginPath(); g.moveTo(0, -c * 0.09); g.quadraticCurveTo(c * 0.1, -c * 0.4, c * 0.255, -c * 0.76); g.quadraticCurveTo(0, -c * 0.92, -c * 0.255, -c * 0.76); g.quadraticCurveTo(-c * 0.1, -c * 0.4, 0, -c * 0.09); g.fill();
+        g.strokeStyle = 'rgba(240,250,190,.55)'; g.lineWidth = 2.5; for (let k = -3; k <= 3; k++) { g.beginPath(); g.moveTo(k * 4, -c * 0.32); g.lineTo(k * 14, -c * 0.76); g.stroke(); } g.restore();
       }
-      dirty = true;
-    }
+    });
+    const limeRind = new THREE.MeshPhysicalMaterial({ color: 0x4f9a1c, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.3 });
+    const limePulp = new THREE.MeshPhysicalMaterial({ map: limeFace, roughness: 0.28, clearcoat: 0.9, clearcoatRoughness: 0.12, emissive: 0x9fd040, emissiveMap: limeFace, emissiveIntensity: 0.22 });
+    const makeLime = (r) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.05, 56), [limeRind, limePulp, limePulp]);
+    const rimLime = new THREE.Group(), rl = makeLime(0.2); rl.rotation.set(Math.PI / 2, 0.35, 0); rimLime.add(rl);
+    rimLime.position.set(0.3, GH + 0.05, 0.26); rimLime.rotation.set(0.05, -0.72, -0.12); rimLime.scale.setScalar(0.001); glassGroup.add(rimLime);
+    const groundLime = new THREE.Group(), gl = makeLime(0.18); gl.rotation.set(Math.PI / 2 - 0.2, 0.3, 0); groundLime.add(gl);
+    groundLime.position.set(0.92, 0.17, 0.62); groundLime.rotation.y = 0.35; scene.add(groundLime);
 
-    const BUB = 40, dummy = new THREE.Object3D();
-    const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd28a, emissiveIntensity: 0.6, roughness: 0.2 }), BUB);
-    const bub = Array.from({ length: BUB }, () => ({ a: Math.random() * 6.28, r: Math.random(), y: Math.random(), v: 0.15 + Math.random() * 0.25 }));
-    bubbles.visible = false; glassGroup.add(bubbles);
-    function stepBubbles(dt) {
-      const top = BASE + (GH - BASE - 0.12) * level;
-      bub.forEach((b, i) => {
-        b.y += b.v * dt / Math.max(0.3, top - BASE);
-        if (b.y > 1) { b.y = 0; b.a = Math.random() * 6.28; b.r = Math.random(); }
-        const y = BASE + 0.02 + b.y * (top - BASE - 0.04), rr = (rIn(y) - 0.05) * Math.sqrt(b.r);
-        dummy.position.set(Math.cos(b.a) * rr, y, Math.sin(b.a) * rr); dummy.scale.setScalar(0.6 + b.y * 0.8);
-        dummy.updateMatrix(); bubbles.setMatrixAt(i, dummy.matrix);
-      });
-      bubbles.instanceMatrix.needsUpdate = true;
-    }
-
-    // Lime wedges: one on the rim once poured, one waiting on the ground
-    const limeMat = new THREE.MeshStandardMaterial({ color: 0x6fae2e, roughness: 0.45, emissive: 0x1d3a06, emissiveIntensity: 0.4, side: THREE.DoubleSide });
-    const pulpMat = new THREE.MeshStandardMaterial({ color: 0xd6ec8a, roughness: 0.6, emissive: 0x5a6a10, emissiveIntensity: 0.35, side: THREE.DoubleSide });
-    function makeLime() {
-      const l = new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 12, 0, Math.PI, 0, Math.PI / 2), limeMat);
-      const p = new THREE.Mesh(new THREE.CircleGeometry(0.15, 24, 0, Math.PI), pulpMat); p.rotation.x = -Math.PI / 2; l.add(p);
-      return l;
-    }
-    const rimLime = new THREE.Group(); const rl = makeLime(); rl.rotation.set(0.2, 0.4, -0.9); rimLime.add(rl);
-    rimLime.position.set(RT - 0.06, GH + 0.02, 0.1); rimLime.scale.setScalar(0.001); glassGroup.add(rimLime);
-    const groundLime = makeLime(); groundLime.rotation.set(-0.3, 0.9, 0.1); groundLime.position.set(-0.62, 0.05, 0.55); scene.add(groundLime);
-
-    // The bottle: clear glass, golden lager, a painted Dry Season label, a cap, condensation
-    const BX = -0.05, BZ = -0.25;
-    const prof = [[0, 0], [0.28, 0], [0.31, 0.03], [0.32, 0.12], [0.32, 1.2], [0.30, 1.34], [0.22, 1.52], [0.14, 1.68], [0.12, 1.8], [0.12, 2.12], [0.135, 2.16], [0.135, 2.24], [0.11, 2.27], [0, 2.27]];
+    // The bottle: a long neck, golden lager, a paper label with a foil border, a crimped cap
+    const BX = 1.2, BZ = -0.12, BH = 2.3;
+    const bodyPts = curve([[0.3, 0.03], [0.318, 0.1], [0.32, 0.3], [0.32, 0.7], [0.32, 1.05], [0.312, 1.2], [0.27, 1.38], [0.2, 1.55], [0.15, 1.72], [0.128, 1.9], [0.12, 2.14]], 110);
+    const lip = [[0.122, 2.15], [0.142, 2.165], [0.146, 2.2], [0.142, 2.235], [0.126, 2.25], [0.126, 2.28], [0.112, BH], [0.09, BH]].map(([x, y]) => new THREE.Vector2(x, y));
+    const rBody = radiusOf(bodyPts);
     const bottle = new THREE.Group();
-    bottle.add(new THREE.Mesh(new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), 72), new THREE.MeshPhysicalMaterial({
-      color: 0xfffbea, roughness: 0.04, transmission: 1, thickness: 0.35, ior: 1.52, specularIntensity: 1, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: 0.08
-    })));
-    const inner = prof.filter(([, y]) => y <= 1.95 && y > 0.05).map(([x, y]) => new THREE.Vector2(Math.max(0, x - 0.025), y));
-    inner.unshift(new THREE.Vector2(0, 0.05)); inner.push(new THREE.Vector2(0, 1.95));
-    const bottleBeer = new THREE.Mesh(new THREE.LatheGeometry(inner, 48), beerMat); bottle.add(bottleBeer);
+    bottle.add(new THREE.Mesh(lathe([new THREE.Vector2(0, 0.05), new THREE.Vector2(0.2, 0.03), new THREE.Vector2(0.27, 0)].concat(bodyPts, lip), 128), clearGlass({ color: 0xfff6e2, thickness: 0.16 })));
+    const bottleMat = beerMaterial(), lagerPts = [new THREE.Vector2(0, 0.07)];
+    for (let i = 0; i <= 80; i++) { const y = 0.07 + 2.1 * i / 80; lagerPts.push(new THREE.Vector2(Math.max(0.05, rBody(y) - 0.026), y)); }
+    const lager = new THREE.Mesh(lathe(lagerPts, 96), bottleMat); bottle.add(lager);
     function drawLabel(g, w, h) {
-      g.fillStyle = '#F6EDDA'; g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#B8651A'; g.lineWidth = 6; g.strokeRect(18, 18, w - 36, h - 36); g.lineWidth = 2; g.strokeRect(34, 34, w - 68, h - 68);
-      g.fillStyle = '#E8962C'; g.beginPath(); g.arc(w / 2, 200, 70, Math.PI, 0); g.fill();
-      g.fillStyle = '#F6EDDA'; for (let i = 0; i < 4; i++) g.fillRect(w / 2 - 80, 186 - i * 16, 160, 5);
-      g.fillStyle = '#2A1A0F'; g.textAlign = 'center';
-      g.font = '400 84px "Alfa Slab One", Georgia, serif'; g.fillText('DRY SEASON', w / 2, 310);
-      g.font = '700 34px "Schibsted Grotesk", sans-serif'; g.fillText('GOLDEN LAGER', w / 2, 370);
-      g.font = '600 28px "Schibsted Grotesk", sans-serif'; g.fillStyle = '#7A3F1F'; g.fillText('355 ml  ·  4.5%', w / 2, 420);
+      const D = '"Alfa Slab One", Georgia, serif', B = '"Schibsted Grotesk", sans-serif';
+      g.clearRect(0, 0, w, h); g.fillStyle = '#F8EFDB'; g.fillRect(0, 0, w, h);
+      g.globalAlpha = 0.05; g.fillStyle = '#7A4A1C'; for (let i = 0; i < 2600; i++) g.fillRect(Math.random() * w, Math.random() * h, 2, 2); g.globalAlpha = 1;
+      g.fillStyle = '#1B2547'; g.fillRect(0, 0, w, 26); g.fillRect(0, h - 26, w, 26); g.fillStyle = '#C98A2B'; g.fillRect(0, 26, w, 8); g.fillRect(0, h - 34, w, 8);
+      // the picture: sun and baobab in a round window
+      g.save(); g.beginPath(); g.arc(w / 2, 255, 168, 0, 7); g.clip();
+      const sg = g.createLinearGradient(0, 87, 0, 423); sg.addColorStop(0, '#2B2A5E'); sg.addColorStop(0.45, '#B24F62'); sg.addColorStop(0.72, '#F08A3C'); sg.addColorStop(1, '#F9C25E'); g.fillStyle = sg; g.fillRect(0, 80, w, 350);
+      g.fillStyle = '#FFE7AE'; g.beginPath(); g.arc(w / 2 + 62, 338, 46, 0, 7); g.fill();
+      g.fillStyle = '#1B1A33'; L.baobab(g, w / 2 - 26, 352, 215, 3); g.fillRect(0, 350, w, 90);
+      g.fillStyle = 'rgba(249,194,94,.75)'; [[366, 120], [380, 76], [394, 40]].forEach(([y, s]) => g.fillRect(w / 2 + 62 - s / 2, y, s, 5)); g.restore();
+      g.strokeStyle = '#C98A2B'; g.lineWidth = 9; g.beginPath(); g.arc(w / 2, 255, 171, 0, 7); g.stroke();
+      g.textAlign = 'center'; g.fillStyle = '#1B2547'; g.font = '400 118px ' + D; g.fillText('DRY', w / 2, 545); g.fillText('SEASON', w / 2, 650);
+      g.fillStyle = '#B4531E'; g.font = '700 40px ' + B; g.fillText('Golden lager', w / 2, 708);
+      g.fillStyle = 'rgba(27,37,71,.75)'; g.font = '600 26px ' + B; g.fillText('Slow down. Drink water.', w / 2, 748);
     }
-    const labelTex = canvasTex(1024, 512, drawLabel);
-    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.323, 0.323, 0.52, 64, 1, true, -1.25, 2.5), new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.55 }));
-    label.position.y = 0.62; bottle.add(label);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawLabel(labelTex.image.getContext('2d'), 1024, 512); labelTex.needsUpdate = true; dirty = true; });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xd9a441, metalness: 0.85, roughness: 0.3, transparent: true });
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.07, 21), capMat); cap.position.y = 2.3; bottle.add(cap);
-    const DROPS = 170;
-    const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0, transmission: 0.6, transparent: true, opacity: 0.85, envMapIntensity: 2, clearcoat: 1 }), DROPS);
-    for (let i = 0; i < DROPS; i++) {
-      const a = (Math.random() - 0.5) * 3.4, y = 0.08 + Math.random() * 1.15, r = 0.326;
-      dummy.position.set(Math.sin(a) * r, y, Math.cos(a) * r);
-      const s = 0.006 + Math.pow(Math.random(), 3) * 0.018; dummy.scale.set(s, s * (1.2 + Math.random() * 0.5), s * 0.6);
-      dummy.lookAt(0, y, 0); dummy.updateMatrix(); drops.setMatrixAt(i, dummy.matrix);
+    function drawNeck(g, w, h) {
+      g.fillStyle = '#1B2547'; g.fillRect(0, 0, w, h); g.fillStyle = '#C98A2B'; g.fillRect(0, 12, w, 8); g.fillRect(0, h - 20, w, 8);
+      g.textAlign = 'center'; g.fillStyle = '#F9C25E'; g.beginPath(); g.arc(w / 2, h / 2 + 24, 44, Math.PI, 0); g.fill(); g.fillStyle = '#F8EFDB'; g.fillRect(w / 2 - 74, h / 2 + 30, 148, 7);
     }
-    bottle.add(drops);
+    const labelTex = canvasTex(1536, 800, drawLabel), neckTex = canvasTex(768, 256, drawNeck);
+    const paper = (map) => new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.16 });
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.3225, 0.3225, 0.86, 96, 1, true, -2.55, 5.1), paper(labelTex)); label.position.y = 0.61; bottle.add(label);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1285, 0.146, 0.24, 64, 1, true, -Math.PI, Math.PI * 2), paper(neckTex)); neck.position.y = 1.87; bottle.add(neck);
+    if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('400 40px "Alfa Slab One"'), document.fonts.load('700 40px "Schibsted Grotesk"')]).then(() => { drawLabel(labelTex.image.getContext('2d'), 1536, 800); labelTex.needsUpdate = true; dirty = true; }).catch(() => {});
+    const capGeo = new THREE.CylinderGeometry(0.142, 0.162, 0.1, 168, 6);
+    { const a = capGeo.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), r = Math.hypot(x, z); if (r < 0.1) { a.setY(i, y + 0.012); continue; } const k = 1 + 0.045 * Math.cos(Math.atan2(z, x) * 21) * Math.max(0, 0.6 - y / 0.1); a.setX(i, x * k); a.setZ(i, z * k); } capGeo.computeVertexNormals(); }
+    const capMat = new THREE.MeshPhysicalMaterial({ color: 0xd99a35, metalness: 1, roughness: 0.24, envMapIntensity: 1.6, transparent: true, clearcoat: 0.6 });
+    const CAP_Y = 2.29, cap = new THREE.Mesh(capGeo, capMat); cap.position.y = CAP_Y; bottle.add(cap);
     const bottlePivot = new THREE.Group(); bottlePivot.add(bottle); scene.add(bottlePivot);
 
-    const shadowTex = radial([[0, 'rgba(0,0,0,.7)'], [1, 'rgba(0,0,0,0)']]);
-    function contact(x, z, s) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.55), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.003, z); scene.add(m); return m;
+    // ---- condensation, on the bare glass of the bottle and the cold part of the glass
+    const dummy = new THREE.Object3D(), dewMat = shader(DEW_VERT, DEW_FRAG, { uLight: { value: col('#FFD9A0') } }, { transparent: true, depthWrite: false });
+    function dew(n, radius, spots) {
+      const m = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 10), dewMat, n);
+      for (let i = 0; i < n; i++) {
+        const [a, y] = spots(i), r = radius(y), s = 0.0035 + Math.pow(Math.random(), 4) * 0.0145;
+        dummy.position.set(Math.sin(a) * r, y, Math.cos(a) * r); dummy.lookAt(Math.sin(a) * 9, y, Math.cos(a) * 9);
+        dummy.scale.set(s, s * (1.05 + Math.random() * 0.45), s * 0.45); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+      }
+      m.frustumCulled = false; return m;
     }
-    contact(GX, GZ, 1.4);
-    const bottleShadow = contact(BX, BZ, 1.3);
-    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.02, 1, 12), beerMat); stream.visible = false; scene.add(stream);
+    const front = () => (Math.random() - 0.5) * 3.3, between = (a, b) => a + Math.random() * (b - a);
+    const bottleDew = dew(620, (y) => (y > 0.18 && y < 1.04 ? 0.324 : rBody(y) + 0.001), (i) => (i % 14 === 0 ? [front(), between(0.2, 1.02)] : i % 9 === 1 ? [front(), between(0.05, 0.16)] : [front(), between(1.06, 1.74)]));
+    bottle.add(bottleDew);
+    const glassDew = dew(420, (y) => rOut(y) + 0.001, () => [front(), 0.28 + Math.pow(Math.random(), 0.8) * 1.05]); glassDew.visible = false; glassGroup.add(glassDew);
+    // A few beads that grow heavy and run down the bottle
+    const RUN = 5, runners = Array.from({ length: RUN }, (_, i) => ({ a: -1 + i * 0.5, y: 1.1 + Math.random() * 0.5, wait: 1 + i * 2.3 + Math.random() * 3 }));
+    const runMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 12), dewMat, RUN); runMesh.frustumCulled = false; bottle.add(runMesh);
+    function stepRunners(dt) {
+      runners.forEach((d, i) => {
+        if (d.wait > 0) d.wait -= dt; else { d.y -= dt * (0.05 + 0.1 * Math.abs(Math.sin(d.y * 19 + i))); if (d.y < 0.06) { d.y = 1.55; d.a = front() * 0.7; d.wait = 4 + Math.random() * 9; } }
+        const r = (d.y > 0.18 && d.y < 1.04 ? 0.325 : rBody(d.y) + 0.001);
+        dummy.position.set(Math.sin(d.a) * r, d.y, Math.cos(d.a) * r); dummy.lookAt(Math.sin(d.a) * 9, d.y, Math.cos(d.a) * 9);
+        dummy.scale.set(0.014, d.wait > 0 ? 0.016 : 0.026, 0.007); dummy.updateMatrix(); runMesh.setMatrixAt(i, dummy.matrix);
+      });
+      runMesh.instanceMatrix.needsUpdate = true;
+    }
+    stepRunners(0);
 
-    function setBottleBeer(f) { bottleBeer.scale.y = Math.max(0.02, f); bottleBeer.visible = f > 0.03; }
-    const mouthAt = (rz) => ({ x: -Math.sin(rz) * 2.27, y: Math.cos(rz) * 2.27 });
+    // ---- where they touch the water, and fireflies after dark
+    const shadows = new THREE.Group(); scene.add(shadows);
+    const shadowTex = radial([[0, 'rgba(4,6,14,.85)'], [0.45, 'rgba(4,6,14,.55)'], [1, 'rgba(4,6,14,0)']]);
+    function contact(x, z, s) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), picture(shadowTex)); m.renderOrder = -2;
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.002, z); shadows.add(m); return m;
+    }
+    contact(GX, GZ, 0.95); const bottleShadow = contact(BX, BZ, 1.0);
+    const FLY = 26, flyGeo = new THREE.BufferGeometry(), flyPos = [], flySeed = [];
+    for (let i = 0; i < FLY; i++) { flyPos.push(between(-3.4, 3), between(0.08, 1.1), between(-7, 0.9)); flySeed.push(Math.random()); }
+    flyGeo.setAttribute('position', new THREE.Float32BufferAttribute(flyPos, 3)); flyGeo.setAttribute('seed', new THREE.Float32BufferAttribute(flySeed, 1));
+    const flyMat = shader('attribute float seed; uniform float uTime, uSize; varying float vA; void main(){ vec3 p = position; float t = uTime * (.18 + seed * .2) + seed * 40.; p += vec3(sin(t) * .35, sin(t * 1.7) * .1, cos(t * .8) * .3); p.y = max(p.y, .03); vA = pow(max(0., sin(uTime * (.7 + seed) + seed * 50.)), 2.); vec4 mv = viewMatrix * vec4(p, 1.); gl_PointSize = uSize * (.6 + seed * .8) / -mv.z; gl_Position = projectionMatrix * mv; }',
+      'uniform float uNight; varying float vA; void main(){ float d = length(gl_PointCoord - .5) * 2.; float g = exp(-d * d * 26.) * 1.4 + exp(-d * d * 4.5) * .32 * (1. - smoothstep(.75, 1., d)); gl_FragColor = vec4(vec3(1., .86, .42) * g * vA * uNight, 1.); }',
+      { uTime: { value: 0 }, uSize: { value: 300 }, uNight: { value: 0 } }, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const flies = new THREE.Points(flyGeo, flyMat); flies.frustumCulled = false; scene.add(flies);
+
+    const streamMat = shader('varying vec3 vN; varying vec2 vU; uniform float uTime; void main(){ vN = normalize(normalMatrix * normal); vU = uv; vec3 p = position; p.xz *= .82 + .3 * uv.y + .05 * sin(uv.y * 9. + uTime * 22.); gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
+      'varying vec3 vN; varying vec2 vU; uniform float uTime; void main(){ float f = abs(normalize(vN).z); vec3 c = mix(vec3(.72, .22, .02), vec3(1., .62, .13), f) + vec3(1., .8, .4) * (.5 + .5 * sin(vU.x * 12.6 + vU.y * 5. + uTime * 9.)) * .22; gl_FragColor = vec4(c, 1.);\n#include <encodings_fragment>\n}', { uTime: { value: 0 } });
+    const stream = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 1, 16, 24, true), streamMat); stream.visible = false; scene.add(stream);
+
+    // ---- poses
+    const mouthAt = (rz) => ({ x: -Math.sin(rz) * BH, y: Math.cos(rz) * BH });
     const REST = { x: BX, y: 0, z: BZ, rz: 0 };
-    const TIP = (() => { const rz = -2.05, m = mouthAt(rz); return { x: GX - 0.12 - m.x, y: GH + 0.38 - m.y, z: GZ, rz }; })();
-    const lerp = (a, b, t) => a + (b - a) * t;
+    const TIP = (() => { const rz = 1.98, m = mouthAt(rz); return { x: GX + 0.1 - m.x, y: GH + 0.34 - m.y, z: GZ, rz }; })();
+    const lerp = (a, b, t) => a + (b - a) * t, clamp01 = (v) => Math.max(0, Math.min(1, v));
     const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-    function setPose(a, b, t) {
-      bottlePivot.position.set(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t));
-      bottlePivot.rotation.z = lerp(a.rz, b.rz, t);
-      bottleShadow.position.x = bottlePivot.position.x;
-      bottleShadow.material.opacity = 1 - Math.min(1, bottlePivot.position.y / 1.2);
+    let bottleFill = 1, pull = 0;                 // pull: how far the camera has stepped back to watch the pour
+    function setPose(t) {
+      bottlePivot.position.set(lerp(REST.x, TIP.x, t), lerp(REST.y, TIP.y, Math.min(1, t * 1.15)), lerp(REST.z, TIP.z, t));
+      bottlePivot.rotation.z = lerp(REST.rz, TIP.rz, t * t);
+      bottleShadow.position.x = bottlePivot.position.x; bottleShadow.scale.setScalar(Math.max(0.001, 1 - Math.min(1, bottlePivot.position.y / 0.6)));
+      pull = t;
+    }
+    // The lager's surface: level at rest, up to the lip while it pours
+    function lagerLevel() {
+      const rz = bottlePivot.rotation.z, rest = bottlePivot.position.y + 0.07 + bottleFill * 1.8;
+      if (rz < 0.02) return rest;
+      const mouth = bottlePivot.position.y + mouthAt(rz).y, k = clamp01(rz / TIP.rz);
+      return lerp(rest, mouth + 0.05 + bottleFill * 0.75, k * k);
     }
 
     // ---- states: 'empty' (sealed bottle, empty glass), 'pouring', 'night'
-    let state = 'empty', anim = null, target = 0;
+    let state = 'empty', anim = null, target = 0, ring = 9;
     function setState(s) { state = s; canvas.dataset.state = s; dirty = true; }
     function showEmpty() {
-      anim = null; cap.visible = true; cap.position.set(0, 2.3, 0); cap.rotation.z = 0; capMat.opacity = 1;
-      setPose(REST, REST, 0); setBottleBeer(1); setLevel(0); stream.visible = false;
-      rimLime.scale.setScalar(0.001); groundLime.visible = true; groundLime.scale.setScalar(1); bubbles.visible = false;
+      anim = null; cap.visible = true; cap.position.set(0, CAP_Y, 0); cap.rotation.set(0, 0, 0); capMat.opacity = 1;
+      setPose(0); bottleFill = 1; setLevel(0); stream.visible = false; glassDew.visible = false;
+      rimLime.scale.setScalar(0.001); groundLime.visible = true; groundLime.scale.setScalar(1);
       setState('empty');
     }
     function showNight() {
-      anim = null; cap.visible = false; setPose(REST, REST, 0); setBottleBeer(0.12); stream.visible = false;
+      anim = null; cap.visible = false; setPose(0); bottleFill = 0.16; stream.visible = false;
       rimLime.scale.setScalar(1); groundLime.visible = false; setState('night');
     }
     function pour(to) {
       target = to;
-      if (reduce()) { showNight(); setLevel(to); return; }
-      anim = { t: 0 }; setState('pouring');
+      if (reduce() || tier === 0) { showNight(); setLevel(to); return; }
+      anim = { t: 0, plop: false }; setState('pouring');
     }
     function stepPour(dt) {
-      anim.t += dt; const t = anim.t;
-      const c = Math.min(1, t / 0.4);
-      cap.position.set(lerp(0, 0.35, c), 2.3 + Math.sin(c * Math.PI) * 0.5 + c * 0.2, 0); cap.rotation.z = c * 4; capMat.opacity = 1 - c; cap.visible = c < 1;
-      const lift = Math.max(0, Math.min(1, (t - 0.3) / 0.7));
-      if (t < 2.4) setPose(REST, TIP, ease(lift));
-      groundLime.scale.setScalar(Math.max(0.001, 1 - Math.min(1, Math.max(0, (t - 0.3) / 0.4))));
-      const p = Math.max(0, Math.min(1, (t - 0.9) / 1.4));
-      stream.visible = p > 0 && p < 1;
+      anim.t += dt; const t = anim.t, c = clamp01(t / 0.6);
+      cap.position.set(c * 0.55, CAP_Y + Math.sin(c * 2.2) * 0.62, c * 0.35); cap.rotation.set(c * 5, 0, -c * 9); capMat.opacity = 1 - c * c * c; cap.visible = c < 1;
+      if (t < 3.3) setPose(ease(clamp01((t - 0.35) / 1.05)));
+      groundLime.scale.setScalar(Math.max(0.001, 1 - ease(clamp01((t - 0.35) / 0.5))));
+      const p = clamp01((t - 1.25) / 1.95);
+      stream.visible = p > 0.005 && p < 0.985;
       if (stream.visible) {
-        const m = mouthAt(bottlePivot.rotation.z), mx = bottlePivot.position.x + m.x, my = bottlePivot.position.y + m.y;
-        const len = Math.max(0.05, my - (BASE + (GH - BASE - 0.12) * level));
-        stream.scale.set(1 - Math.abs(p - 0.5) * 0.8, len, 1 - Math.abs(p - 0.5) * 0.8); stream.position.set(mx + 0.02, my - len / 2, GZ);
+        const m = mouthAt(bottlePivot.rotation.z), mx = bottlePivot.position.x + m.x + 0.03, my = bottlePivot.position.y + m.y + 0.02, y0 = topOf(level) + 0.02;
+        const open = clamp01(p / 0.05), shut = clamp01((p - 0.94) / 0.05), a = lerp(my, y0, open), b = lerp(my, y0, shut);
+        const len = Math.max(0.02, b - a), w = Math.min(1, 0.55 + p * 3) * (1 - shut * 0.6);
+        stream.scale.set(w, len, w); stream.position.set(mx, a + len / 2, GZ);
       }
-      setLevel(ease(p) * target); setBottleBeer(1 - p * 0.88);
-      if (t >= 2.4) setPose(TIP, REST, ease(Math.min(1, (t - 2.4) / 0.7)));
-      rimLime.scale.setScalar(Math.max(0.001, ease(Math.min(1, Math.max(0, (t - 2.4) / 0.5)))));
-      if (t >= 3.1) showNight();
+      setLevel(ease(p) * 0.35 * target + p * 0.65 * target); bottleFill = 1 - p * 0.84;
+      beerMat.uniforms.uFoam.value += 0.09 * Math.sin(Math.min(1, p * 1.1) * Math.PI) * p;      // the head swells, then settles
+      slosh.v += Math.sin(t * 21) * dt * (stream.visible ? 1.1 : 0);
+      if (t >= 3.3) setPose(ease(1 - clamp01((t - 3.3) / 1)));
+      const lk = clamp01((t - 3.5) / 0.55); rimLime.scale.setScalar(Math.max(0.001, 1 + 2.7 * Math.pow(lk - 1, 3) + 1.7 * Math.pow(lk - 1, 2)));
+      if (!anim.plop && t > 4.15) { anim.plop = true; ring = 0; }
+      if (t >= 4.4) { showNight(); }
       dirty = true;
     }
 
-    // ---- your night on the hills texture (geometry from DryHorizon.paths)
+    // ---- your night on the horizon (geometry from DryHorizon.paths)
     function paintNight(view) {
-      const H = root.DryHorizon;
-      const has = view.rounds && view.rounds.length && view.sim && view.sim.G > 0;
+      const H = root.DryHorizon, has = view.rounds && view.rounds.length && view.sim && view.sim.G > 0;
       bacPlane.visible = !!has;
       if (!has || !H) { bacGeom = null; return; }
-      const max = Math.max(0.11, view.sim.peak * 1.25);
-      const g = H.paths(view.sim, view.rounds, view.now, { width: 1024 - 2 * BAC_PAD, height: 300, max, limit: view.limit, prevSim: view.prevSim });
-      const keyNow = g.ridge + '|' + (g.ghost || '') + '|' + g.nowX.toFixed(0) + '|' + g.moonX.toFixed(0) + '|' + pal.bacHill;
+      const max = Math.max(0.035, view.sim.peak * 1.3), base = NH - 6, topPad = 60;
+      const g = H.paths(view.sim, view.rounds, view.now, { width: NW - 2 * PAD, height: base - topPad, max, limit: view.limit, prevSim: view.prevSim, span: 7 });
+      ['nowY', 'peakY', 'limitY'].forEach((k) => { g[k] += topPad; });
+      const keyNow = g.ridge + '|' + (g.ghost || '') + '|' + g.nowX.toFixed(0) + '|' + g.moonX.toFixed(0);
       bacGeom = g;
       if (keyNow === bacKey) return;
       bacKey = keyNow;
-      const c = bacTex.image, x = c.getContext('2d');
-      x.setTransform(1, 0, 0, 1, 0, 0);
-      x.clearRect(0, 0, c.width, c.height);
-      x.translate(BAC_PAD, 0);
-      const fillGr = x.createLinearGradient(0, 40, 0, 300);
-      fillGr.addColorStop(0, pal.bacHill); fillGr.addColorStop(1, mix(pal.bacHill, pal.ground, 0.6));
-      x.fillStyle = fillGr; x.fill(new Path2D(g.area));
-      if (g.ghost) { x.save(); x.setLineDash([4, 8]); x.strokeStyle = 'rgba(246,237,218,.6)'; x.lineWidth = 3; x.stroke(new Path2D(g.ghost)); x.restore(); }
-      x.save(); x.shadowColor = 'rgba(242,169,59,.55)'; x.shadowBlur = 10; x.strokeStyle = pal.ridge; x.lineWidth = 6; x.lineJoin = 'round';
-      x.stroke(new Path2D(g.ridge)); x.restore();
-      x.font = '700 22px "Schibsted Grotesk", sans-serif'; x.fillStyle = 'rgba(246,237,218,.8)';
-      if (g.bands.length > 1) g.bands.forEach((b) => x.fillText(b.label, Math.max(6, b.x + 6), Math.max(30, Math.min(g.limitY - 14, 60))));
-      if (g.moon && view.sim.clear > view.now) { x.save(); x.shadowColor = 'rgba(246,237,218,.9)'; x.shadowBlur = 16; x.fillStyle = '#F6EDDA'; x.beginPath(); x.arc(g.moonX, 288, 9, 0, 7); x.fill(); x.restore(); }
-      x.fillStyle = '#E46F48'; x.strokeStyle = pal.ground; x.lineWidth = 4; x.beginPath(); x.arc(g.nowX, g.nowY, 11, 0, 7); x.fill(); x.stroke();
+      const x = bacTex.image.getContext('2d'), area = new Path2D(g.area), ridge = new Path2D(g.ridge);
+      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, NW, NH); x.translate(PAD, topPad);
+      const fill = x.createLinearGradient(0, g.peakY - topPad, 0, base - topPad);
+      fill.addColorStop(0, 'rgba(255,190,92,.62)'); fill.addColorStop(0.45, 'rgba(244,120,62,.36)'); fill.addColorStop(1, 'rgba(190,60,80,.10)');
+      // Only the hours with alcohol on board are drawn: no line along an empty horizon
+      const x0 = Math.min.apply(null, g.bands.map((b) => b.x)) - 4, x1 = g.moon ? g.moonX + 4 : NW;
+      const ends = x.createLinearGradient(x0, 0, x1, 0), tip = Math.min(0.2, 70 / Math.max(80, x1 - x0));
+      ends.addColorStop(0, 'rgba(255,190,110,0)'); ends.addColorStop(tip, 'rgba(255,190,110,1)'); ends.addColorStop(1 - tip, 'rgba(255,190,110,1)'); ends.addColorStop(1, 'rgba(255,190,110,0)');
+      x.save(); x.beginPath(); x.rect(x0, -topPad, x1 - x0, NH); x.clip();
+      x.fillStyle = fill; x.fill(area);
+      // fine contour lines inside the hill, like sand combed by the wind
+      x.save(); x.clip(area); x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,226,170,.17)';
+      for (let i = 1; i < 14; i++) { x.save(); x.translate(0, i * 26); x.stroke(ridge); x.restore(); } x.restore();
+      if (g.ghost) { x.save(); x.setLineDash([3, 15]); x.lineCap = 'round'; x.strokeStyle = 'rgba(255,240,214,.75)'; x.lineWidth = 6; x.stroke(new Path2D(g.ghost)); x.restore(); }
+      // the ridge, bright up to now and quieter where the night has yet to go
+      const line = (w, blur, colr, alpha) => { x.save(); x.shadowColor = 'rgba(255,170,70,.95)'; x.shadowBlur = blur; x.globalAlpha = alpha; x.strokeStyle = colr; x.lineWidth = w; x.lineJoin = x.lineCap = 'round'; x.stroke(ridge); x.restore(); };
+      line(9, 34, ends, 0.5); line(5, 12, ends, 0.8);
+      x.save(); x.beginPath(); x.rect(-PAD, -topPad, PAD + g.nowX, NH); x.clip(); line(8, 22, '#FFF0CE', 1); x.restore(); x.restore();
+      if (g.bands.length > 1) { x.font = '700 34px "Schibsted Grotesk", sans-serif'; x.fillStyle = 'rgba(255,244,222,.85)'; x.textAlign = 'center'; g.bands.forEach((b, i) => x.fillText(String(i + 1), b.x + b.w / 2, base - topPad - 18)); }
+      const spot = (cx, cy, r, c, halo) => { const gr = x.createRadialGradient(cx, cy, 0, cx, cy, r * 4); gr.addColorStop(0, halo); gr.addColorStop(1, 'rgba(255,150,70,0)'); x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, r * 4, 0, 7); x.fill(); x.fillStyle = c; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); };
+      if (g.moon && view.sim.clear > view.now) spot(g.moonX, base - topPad - 14, 11, '#FFF3D6', 'rgba(255,236,190,.6)');
+      spot(g.nowX, Math.min(g.nowY - topPad, base - topPad - 14), 17, '#FFF8EA', 'rgba(255,170,80,.85)');
       bacTex.needsUpdate = true; dirty = true;
     }
 
-    // ---- theme
-    function applyPalette() {
-      paintSky(); paintGround();
-      hillMats.forEach((m, i) => m.color.set(pal.hills[i]));
-      acaciaMat.color.set(pal.acacia);
-      groundMat.color.set(pal.ground);
-      stars.visible = pal.stars; sunMat.opacity = pal.stars ? 1 : 0.6;
-      buildEnv(); bacKey = ''; dirty = true;
+    // ---- the hour: sky, land and light together
+    let sunAz = -0.1, moonAz = -0.1, moonTop = 4;       // the moon never rises into the words
+    const toward = (deg, az) => { const e = deg * Math.PI / 180; return V3(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e)); };
+    function applyHour() {
+      const s = L.skyAt(hour), S = s.sky; shownHour = hour;
+      ['c0', 'c1', 'c2', 'c3', 'c4'].forEach((k, i) => skyU[k].value.set(S[i]));
+      skyU.uSun.value.copy(toward(s.sun, sunAz)); skyU.uMoon.value.copy(toward(Math.min(s.moon, moonTop), moonAz));
+      skyU.uSunLit.value = 1 - s.night; skyU.uMoonLit.value = clamp01((s.moon + 3) / 3); skyU.uStars.value = s.stars;
+      farHills.material.color.set(L.mix(S[3], S[1], 0.5)); farBush.material.color.set(L.mix(S[3], '#0A0F1E', 0.62)); nearBush.material.color.set(L.mix(S[3], '#070B17', 0.82));
+      [tree, tree2, herd].forEach((m) => m.material.color.set(L.mix(S[3], '#070B17', 0.9)));
+      waterU.uDeep.value.set(L.mix(S[1], '#050914', 0.55)); waterU.uGround.value.set(pal.ground); flyMat.uniforms.uNight.value = s.night;
+      rim.color.set(L.mix(S[4], '#FFFFFF', 0.15)); rim.intensity = 2.8 - s.night * 1.2; hemi.color.set(S[4]); hemi.intensity = 0.75; dewMat.uniforms.uLight.value.set(L.mix(S[4], '#FFFFFF', 0.25));
+      [beerMat, bottleMat].forEach((m) => m.uniforms.uGlow.value.set(L.mix('#FFC45A', S[4], 0.25)).multiplyScalar(1 - s.night * 0.35));
+      if (Math.abs(hour - envHour) > 0.02) { envHour = hour; buildEnv(); }
+      dirty = true;
     }
-    applyPalette();
 
     // ---- camera, layout and tilt
-    const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
-    let layout = { top: 0, base: 0 }, dist = 9, W = 1, Hh = 1;
+    const tilt = { x: 0, y: 0, tx: 0, ty: 0 }, slosh = { x: 0, v: 0 };
+    let layout = { top: 0, base: 0 }, dist = 9, W = 1, Hh = 1, shift = 0, lift = 0, tier = 2;
+    const T = Math.tan(17 * Math.PI / 180), EYE = 0.6;
+    const pixels = () => Math.min(root.devicePixelRatio || 1, [1, 1.5, 2.5][tier]);
+    /** World x that lands on screen pixel sx at depth z. */
+    const worldX = (sx, z) => LOOK.x + (sx - W / 2 - shift) / (Hh / 2) * T * (dist - z);
+    const perPx = (z) => 2 * T * (dist - z) / Hh;
+    /** Stand a flat picture on the water: its centre at screen x, its height in pixels, at depth z. */
+    function stand(m, sx, wPx, hPx, z) { const u = perPx(z); m.scale.set(wPx * u, hPx * u, 1); m.position.set(worldX(sx, z), hPx * u / 2 - 0.004 * -z, z); }
+    function placeHerd() { const colW = Math.min(W, COLUMN), left = (W - colW) / 2; stand(herd, left + colW * herdAt, 104, 26, -38); }
     function resize() {
       W = Math.max(1, host.clientWidth); Hh = Math.max(1, host.clientHeight);
-      renderer.setSize(W, Hh, false);
-      camera.aspect = W / Hh; camera.updateProjectionMatrix();
-      const f = frame({ height: Hh, top: layout.top || Hh * 0.55, base: layout.base || Hh * 0.92, objectTop: 2.4, fov: 34 });
-      dist = f.dist; LOOK.y = f.lookY;
-      // The night's hills span the view at their depth, with room to slide when tilting
-      const vw = nightSpan({ aspect: camera.aspect, height: Hh, dist });
-      bacPlane.scale.set(vw, vw * 320 / 1024, 1);
-      // The night's hills sit lower, behind the drinks, so the instrument card above them has clean sky.
-      bacPlane.position.set(LOOK.x, bacPlane.scale.y * (300 / 320 - 0.5) - 0.9, -5);
-      // Tell the page where the sun sits on screen, so its soft glow overlay can breathe exactly there.
-      camera.position.set(LOOK.x, LOOK.y + 0.25, dist); camera.lookAt(LOOK); camera.updateMatrixWorld();
-      const sp = sun.position.clone().project(camera);
-      host.style.setProperty('--sun-x', ((sp.x * 0.5 + 0.5) * W).toFixed(0) + 'px');
-      host.style.setProperty('--sun-y', ((-sp.y * 0.5 + 0.5) * Hh).toFixed(0) + 'px');
+      const pr = pixels(); renderer.setPixelRatio(pr); renderer.setSize(W, Hh, false);
+      const rs = tier === 2 ? 0.8 : 0.5; refTarget.setSize(Math.max(64, Math.round(W * pr * rs)), Math.max(64, Math.round(Hh * pr * rs)));
+      camera.aspect = W / Hh;
+      const f = frame({ height: Hh, top: layout.top || Hh * 0.3, base: layout.base || Hh * 0.62, objectTop: 2.42, fov: 34 });
+      dist = f.dist;
+      // The drinks stand on the right of the column, beside the time, never on top of it.
+      const colW = Math.min(W, COLUMN), left = (W - colW) / 2, px = 1 / perPx(0);
+      shift = left + colW - 14 - (BX + 0.34 - LOOK.x) * px - W / 2;
+      // Shifting the lens instead of tipping the camera keeps the bottle upright and the horizon low.
+      const horizon = (layout.base || Hh * 0.62) - EYE * px; lift = horizon - Hh / 2;
+      camera.setViewOffset(W, Hh, -shift, -lift, W, Hh); camera.updateProjectionMatrix();
+      waterU.uFade.value = Math.max(40, (Hh - (layout.base || Hh * 0.62)) * 0.75) * pr; flyMat.uniforms.uSize.value = Hh * pr * 0.42;
+      skyU.uSpan.value = Math.max(0.12, Math.atan(horizon / (Hh / 2) * T));
+      const az = (k) => Math.atan((left + colW * k - W / 2 - shift) / (Hh / 2) * T);
+      sunAz = az(0.3); moonAz = az(0.32); moonTop = Math.max(0.4, Math.atan((horizon - (layout.words || 0)) / (Hh / 2) * T) * 180 / Math.PI - 1.75);
+      const wide = W + 260; stand(farHills, W / 2, wide, wide * 0.05, -420); stand(farBush, W / 2, wide, wide * 0.045, -260); stand(nearBush, W / 2, wide, Math.max(20, wide * 0.045), -110);
+      const room = horizon - (layout.words || 0), th = Math.min(150, Math.max(44, room * 0.94));
+      tree.visible = room > 40;                       // no room between the words and the horizon: leave the words clear
+      stand(tree, left + colW * 0.09, th, th, -62); stand(tree2, left + colW * 0.64, 84, 63, -90);
+      const vw = nightSpan({ aspect: W / Hh, height: Hh, dist: dist - NIGHT_Z - 5 }), nh = Math.min(vw * NH / NW, 84 * perPx(NIGHT_Z));
+      bacPlane.scale.set(vw, nh, 1); bacPlane.position.set(worldX(W / 2, NIGHT_Z), nh / 2 - nh * 6 / NH, NIGHT_Z);
+      placeHerd(); aim(0); camera.updateMatrixWorld(); applyHour();
       dirty = true;
+    }
+    function aim(k) {
+      const d = dist * (1 + 0.2 * k); const y = Math.max(0.3, EYE - tilt.y * 0.22);
+      camera.position.set(LOOK.x + tilt.x * 0.55 + k * 0.3, y, d); camera.lookAt(LOOK.x + k * 0.3, y + k * 0.35, 0);
     }
     let drag = null;
     host.addEventListener('pointerdown', (e) => {
@@ -401,76 +572,99 @@
       if (D && typeof D.requestPermission === 'function' && !create.asked) { create.asked = true; D.requestPermission().catch(() => {}); }
     });
     root.addEventListener('pointermove', (e) => { if (drag && !reduce()) tilt.tx = Math.max(-1, Math.min(1, drag.tx + (e.clientX - drag.x) / 200)); });
-    root.addEventListener('pointerup', () => { drag = null; });
-    root.addEventListener('pointercancel', () => { drag = null; });
+    const letGo = () => { if (drag) { drag = null; tilt.tx = 0; } };
+    root.addEventListener('pointerup', letGo); root.addEventListener('pointercancel', letGo);
     root.addEventListener('deviceorientation', (e) => {
       if (e.gamma == null || reduce()) return;
       tilt.tx = Math.max(-1, Math.min(1, e.gamma / 25)); tilt.ty = Math.max(-1, Math.min(1, (e.beta - 50) / 35));
     });
 
-    // ---- loop: draw only while something moves, and only while the hero is on screen
-    // Opening sequence: the bottle and glass are set down gently, a beat apart (only when the page asks for it).
+    // ---- loop. The water, stars and bubbles live at about 30 frames a second, and at full speed while something
+    // is happening. It stops when the hero is off screen. A slow phone steps down a tier; the slowest draws only on change.
     let introAt = (opts && opts.intro && opts.intro() && !reduce()) ? performance.now() : null;
-    const settle = (k) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
-    let visible = true, last = 0, bubClock = 0, groundFresh = false;
+    const settle = (k) => 1 - Math.pow(1 - clamp01(k), 3);
+    let visible = true, last = 0, clock = 0, since = 0, slow = 0, drawn = 0, drewLast = false;
     if (root.IntersectionObserver) new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible) dirty = true; }).observe(host);
+    function judge(gap) {
+      // Only gaps right after a drawn frame count, once the first frames have compiled
+      if (tier === 0 || drawn < 6) {
+        if (tier && drawn > 2 && gap > 450) { tier = 0; resize(); }      // no graphics chip to speak of: do not make it suffer
+        return;
+      }
+      slow = gap > 55 ? slow + (gap > 160 ? 6 : 1) : Math.max(0, slow - 0.5);
+      if (slow >= 12) { tier -= gap > 160 ? tier : 1; slow = 0; drawn = 0; resize(); }
+    }
+    function draw(offB, offG) {
+      bottlePivot.position.y += offB; glassGroup.position.y += offG; groundLime.position.y += offG;
+      const b = beerMat.uniforms, l = bottleMat.uniforms;
+      b.uC.value.set(GX, GZ); b.uFoot.value = glassGroup.position.y + BASE; b.uLevel.value = glassGroup.position.y + topOf(level); b.uTilt.value.set(slosh.x, slosh.x * 0.3);
+      l.uC.value.set(bottlePivot.position.x, BZ); l.uFoot.value = bottlePivot.position.y; l.uLevel.value = lagerLevel(); l.uFoam.value = 0;
+      [skyU, waterU, b, l, flyMat.uniforms, streamMat.uniforms].forEach((u) => { u.uTime.value = clock; });
+      waterU.uRing.value = ring; waterU.uFoot.value.set(bottlePivot.position.x, BZ);
+      aim(pull); camera.updateMatrixWorld();
+      renderMirror(); renderer.render(scene, camera);
+      bottlePivot.position.y -= offB; glassGroup.position.y -= offG; groundLime.position.y -= offG;
+      dirty = false; drawn++;
+    }
     function loop(now) {
-      const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now;
+      const gap = last ? now - last : 16, dt = Math.min(0.05, gap / 1000); last = now;
       if (visible && !document.hidden) {
-        const k = reduce() ? 1 : 1 - Math.pow(0.002, dt);
-        const nx = tilt.x + (tilt.tx - tilt.x) * k, ny = tilt.y + (tilt.ty - tilt.y) * k;
-        if (Math.abs(nx - tilt.x) > 1e-4 || Math.abs(ny - tilt.y) > 1e-4) dirty = true;
+        if (drewLast) judge(gap);
+        drewLast = false;
+        const still = reduce(), k = still ? 1 : 1 - Math.pow(0.002, dt);
+        const nx = tilt.x + (tilt.tx - tilt.x) * k, ny = tilt.y + (tilt.ty - tilt.y) * k, moved = Math.abs(nx - tilt.x) > 1e-4 || Math.abs(ny - tilt.y) > 1e-4;
+        if (moved) dirty = true;
+        // The beer is a damped pendulum: it swings when the phone moves and settles level
+        if (!still) { slosh.v += (-(tilt.x - nx) * 26 - slosh.x * 90) * dt; slosh.v *= Math.pow(0.12, dt); slosh.x = Math.max(-0.22, Math.min(0.22, slosh.x + slosh.v * dt)); }
         tilt.x = nx; tilt.y = ny;
         if (anim) stepPour(dt);
-        else if (state === 'night' && Math.abs(level - target) > 0.002) setLevel(level + (target - level) * Math.min(1, dt * 2.5));
-        const bubbling = level > 0.05 && !reduce();
-        bubbles.visible = level > 0.05;
-        bubClock += dt;
-        if (bubbling && bubClock > 0.07) { stepBubbles(bubClock); bubClock = 0; dirty = true; }
+        else if (state === 'night' && Math.abs(level - target) > 0.002) setLevel(level + (target - level) * (still ? 1 : Math.min(1, dt * 2.5)));
+        glassDew.visible = level > 0.05;
+        if (Math.abs(hour - shownHour) > 0.004) applyHour();
+        const live = !still && tier > 0;
+        if (live) {
+          clock += dt; since += dt; ring += dt; herdClock += dt;
+          if (herdClock > 0.083) { herdClock = 0; stride = (stride + 0.026) % 2; herdAt += 0.0004; if (herdAt > 1.2) herdAt = -0.2; paintHerd(); placeHerd(); }
+          stepRunners(dt);
+          if (since > 0.03) { since = 0; dirty = true; }
+        }
         let offB = 0, offG = 0;
         if (introAt != null) {
           const t = (now - introAt) / 1000;
-          if (t > 1.6) introAt = null;
-          else { offB = (1 - settle((t - 0.2) / 0.9)) * 0.7; offG = (1 - settle((t - 0.38) / 0.9)) * 0.7; dirty = true; }
+          if (t > 1.7) introAt = null;
+          else { offB = (1 - settle((t - 0.2) / 1)) * 0.7; offG = (1 - settle((t - 0.42) / 1)) * 0.7; dirty = true; }
         }
-        if (dirty) {
-          bottlePivot.position.y += offB; glassGroup.position.y += offG; groundLime.position.y += offG;
-          camera.position.set(LOOK.x + tilt.x * 0.9, LOOK.y + 0.25 - tilt.y * 0.5, dist);
-          camera.lookAt(LOOK);
-          renderer.render(scene, camera);
-          bottlePivot.position.y -= offB; glassGroup.position.y -= offG; groundLime.position.y -= offG;
-          dirty = false;
-          // three.js r149 can keep a stale shader for a textured material compiled in the very first
-          // frame, which renders the ground nearly black. A fresh material after that frame is right.
-          if (!groundFresh) { groundFresh = true; ground.material = new THREE.MeshBasicMaterial({ map: groundTex, toneMapped: false }); dirty = true; }
-        }
-      }
+        if (dirty) { draw(offB, offG); drewLast = true; }
+      } else drewLast = false;
       root.requestAnimationFrame(loop);
     }
 
+    const hourFor = (view) => (view.has ? L.hourOf(view.sim.start, view.sim.clear, view.now) : 0);
     const api = {
-      /** layout: the strip of the hero, in pixels from its top, where the drinks stand. */
-      setLayout(l) { if (Math.abs(l.top - layout.top) > 1 || Math.abs(l.base - layout.base) > 1) { layout = l; resize(); } },
+      /** layout: the strip of the hero, in pixels from its top, where the drinks stand, and where the words end. */
+      setLayout(l) { if (Math.abs(l.top - layout.top) > 1 || Math.abs(l.base - layout.base) > 1 || Math.abs((l.words || 0) - (layout.words || 0)) > 1) { layout = l; resize(); } },
       /** view: { has, level, sim, rounds, now, limit, prevSim }. Pours once when the night begins. */
       update(view) {
-        paintNight(view);
+        paintNight(view); hour = hourFor(view);
         if (!view.has) { if (state !== 'empty') showEmpty(); return; }
         if (state === 'empty') { pour(Math.max(view.level, 0.5)); return; }
         target = view.level;
       },
-      setNight(view) { paintNight(view); if (view.has) { showNight(); target = view.level; setLevel(view.level); } else showEmpty(); },
-      setTheme(tokens) { pal = palette(tokens); applyPalette(); },
+      setNight(view) { paintNight(view); hour = hourFor(view); if (view.has) { showNight(); target = view.level; setLevel(view.level); } else showEmpty(); },
+      setTheme(tokens) { pal = palette(tokens); applyHour(); },
       /** Where the night's peak sits on screen, for the hand off orb. */
       peakScreen() {
         if (!bacGeom || !bacPlane.visible) return null;
-        const p = new THREE.Vector3((bacGeom.peakX + BAC_PAD) / 1024 - 0.5, 0.5 - bacGeom.peakY / 320, 0).applyMatrix4(bacPlane.matrixWorld).project(camera);
+        bacPlane.updateMatrixWorld();
+        const p = new THREE.Vector3((bacGeom.peakX + PAD) / NW - 0.5, 0.5 - bacGeom.peakY / NH, 0).applyMatrix4(bacPlane.matrixWorld).project(camera);
         const r = host.getBoundingClientRect();
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
       },
       get state() { return state; },
+      get tier() { return tier; },
       resize
     };
-    new (root.ResizeObserver || function () { return { observe() {} }; })(() => resize()).observe(host);
+    new (root.ResizeObserver || function () { return { observe() {} }; })(() => { if (host.clientWidth !== W || host.clientHeight !== Hh) resize(); }).observe(host);
     resize(); showEmpty();
     root.requestAnimationFrame(loop);
     return api;

@@ -28,6 +28,7 @@ const SHELL = [
   './horizon.js',
   './dial.js',
   './vendor/three.min.js',
+  './land.js',
   './scene3d.js',
   './drinks.js',
   './mug.js',

@@ -912,6 +912,34 @@ const checks = [
     assert.equal(stored.history[0].complete, true);
     assert.deepEqual(errors, []);
     await page.close();
+  }],
+  ['the Plan curve can be held: slide to any moment, let go to return to now, and arrow keys work', async (browser, url) => {
+    const saved = JSON.parse(JSON.stringify(EMPTY));
+    saved.session.loggedAt = local(21, 59);
+    saved.session.rounds = [{ id: 'a', start: local(18), end: local(20), lastAt: local(21, 59), drinks: [hein(5)], late: false }];
+    const { page, errors } = await open(browser, url, saved);
+    await page.click('[data-go=plan]'); await page.waitForTimeout(600);
+    assert.equal(await text(page, '#cWhen'), 'Now, 22:00');
+    const level = await text(page, '#cVal');
+    await page.locator('#cPlot').scrollIntoViewIfNeeded();
+    const b = await page.locator('#cPlot svg').boundingBox();
+    assert.ok(b.x >= 0 && b.x + b.width <= 390, 'the curve fits the screen');
+    await page.mouse.move(b.x + b.width * 0.4, b.y + b.height / 2); await page.mouse.down();
+    await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2, { steps: 4 });
+    assert.doesNotMatch(await text(page, '#cWhen'), /Now/);
+    assert.ok(parseFloat(await text(page, '#cVal')) < 0.005, 'nearly clear at the far end');
+    await page.mouse.up();
+    assert.equal(await text(page, '#cWhen'), 'Now, 22:00');
+    assert.equal(await text(page, '#cVal'), level);
+    await page.focus('#cPlot'); await page.keyboard.press('ArrowRight');
+    assert.match(await text(page, '#cWhen'), /^22:10/);
+    // The landscape behind each screen's title is really painted
+    for (const t of ['plan', 'history', 'you']) {
+      await page.click('[data-go=' + t + ']');
+      assert.ok(await page.evaluate((k) => { const c = document.querySelector('[data-land=' + k + ']'); return c.width > 390 && c.getContext('2d').getImageData(20, 20, 1, 1).data[3] === 255; }, t), t + ' has its view');
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
   }]
 ];
 
@@ -924,7 +952,9 @@ const checks = [
   let failed = 0;
   try {
     // ONLY=<words> runs just the scenarios whose name contains them
-    for (const [name, fn] of checks.filter(([n]) => !process.env.ONLY || n.includes(process.env.ONLY))) {
+    // PART=2/3 runs the second third of them, so three terminals can share the work
+    const [part, of] = (process.env.PART || '1/1').split('/').map(Number);
+    for (const [name, fn] of checks.filter(([n], i) => (!process.env.ONLY || n.includes(process.env.ONLY)) && i % of === part - 1)) {
       try { await fn(browser, `http://127.0.0.1:${port}/`); console.log('ok   ' + name); }
       catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.message).split('\n').slice(0, 6).join('\n     ')); }
       // A check that fails stops before its own page.close(). Close whatever it left open, so a left-over page

@@ -13,7 +13,8 @@
 
   /**
    * sim: M.simulate output for the whole night. rounds: [{start, end}] with ends resolved.
-   * o: { width, height, max, limit, prevSim } where prevSim simulates every round but the latest.
+   * o: { width, height, max, limit, prevSim, span } where prevSim simulates every round but the latest
+   * and span is the fewest hours the view covers (20 unless given).
    */
   function paths(sim, rounds, now, o) {
     const W = o.width, H = o.height, max = o.max || 0.11;
@@ -23,7 +24,7 @@
     // An incomplete night has no clear time: the view runs to where its data ends, with no moon.
     const known = has && Number.isFinite(sim.clear);
     const clear = has ? M.dataEnd(sim) : now;
-    const to = Math.max(clear + HOUR, now + 2 * HOUR, from + 20 * HOUR);
+    const to = Math.max(clear + HOUR, now + 2 * HOUR, from + (o.span || 20) * HOUR);
     const X = (t) => Math.max(0, Math.min(W, (t - from) / (to - from) * W));
     const Y = (b) => H - Math.min(1, b / max) * H;
     const bac = (t) => (has ? M.bacAt(sim, t) : 0);

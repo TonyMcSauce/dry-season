@@ -2,6 +2,16 @@
 
 A small, good looking web app that estimates when your body will be clear of alcohol after a night out. Log your drinks (Botswana favourites are built in), set when you started and stopped, and watch the glass drain as the countdown runs.
 
+## New in 7.0: your night on the pans
+
+* **A new hero.** The bottle and glass stand on mirror still water inspired by the Makgadikgadi pans, with a baobab, an acacia and a family of elephants walking the horizon. Water, glass, beer and condensation are all drawn live in code, with no image files, so it still works offline.
+* **The sky keeps time with your body.** The sun sets with your first drink, the moon and stars come out, and the sun rises when you are clear.
+* **A new pour.** The cap flips off, the lager tips to the neck and runs into the glass, the head swells and settles, and a wheel of lime lands on the rim. The beer stays level as you tilt your phone.
+* **A curve you can hold.** *How the night plays out* now leads Plan. Slide a finger along it to see your level at any moment. Arrow keys work too.
+* **Every screen has its hour.** Plan is dusk, History is moonlight, You is sunrise.
+* **One main button at a time,** solid waiting buttons, filled tab icons, and text that fades before it reaches the tab bar.
+* **Kind to slower phones.** The scene steps its quality down if a phone struggles, stops when it is off screen, and holds still with Reduce Motion on.
+
 ## New in 6.1: safer estimates
 
 * **6.1.10: a low level.** When you are heading for less than 0.02%, the status says *Low level: alcohol on board* instead of *impaired*. One beer no longer sounds alarming. It still never says *Clear* until you are at 0.000%.
@@ -132,7 +142,8 @@ Everything runs in the browser. Nothing leaves your phone: your tab, settings an
 | `drinks.js` | The built-in drinks, sizes and default favourites |
 | `horizon.js` | The night's blood alcohol drawn as hills behind the countdown |
 | `dial.js` | The 24 hour dial in *Log earlier drinks* |
-| `scene3d.js`, `vendor/three.min.js` | The 3D dusk scene with the bottle and glass (three.js, saved locally) |
+| `scene3d.js`, `vendor/three.min.js` | The 3D scene: sky, water, bottle and glass (three.js, saved locally) |
+| `land.js` | The colours of the sky through a night, and the baobabs, acacias and elephants, shared by the hero and the other screens |
 | `island.js`, `island.css` | The Live Island |
 | `mug.js` | The animated 3D mug inside the island |
 | `fonts/` | Alfa Slab One and Schibsted Grotesk (SIL Open Font License), so the app needs no outside servers |

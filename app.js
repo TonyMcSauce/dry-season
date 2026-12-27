@@ -102,22 +102,8 @@
   const cssToken = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // The 3D hero is always at dusk, whatever the theme, so it uses the dark palette.
   const sceneTokens = () => ({ skyTop: '#17212F', skyMid: '#2D2926', skyLow: '#7A3F1F', horizon: '#C8742E',
-    ground: '#16120E', amber: cssToken('--amber'), ink: cssToken('--ink'), stars: '1' });
+    ground: '#0E1522', amber: cssToken('--amber'), ink: cssToken('--ink'), stars: '1' });
   setTimeout(() => document.documentElement.classList.remove('intro'), 2800);
-  (function seedTwinkle() {
-    const box = $('#twinkle'); if (!box) return;
-    let r = 7;
-    const rnd = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
-    for (let i = 0; i < 14; i++) {
-      const el = document.createElement('i');
-      el.style.setProperty('--x', (4 + rnd() * 92).toFixed(1) + '%');
-      el.style.setProperty('--y', (3 + rnd() * 90).toFixed(1) + '%');
-      el.style.setProperty('--s', (1.6 + rnd() * 1.8).toFixed(1) + 'px');
-      el.style.setProperty('--t', (3.2 + rnd() * 4).toFixed(1) + 's');
-      el.style.setProperty('--d', (-rnd() * 7).toFixed(1) + 's');
-      box.appendChild(el);
-    }
-  })();
   let scene = null, sceneStarted = false;
   try {
     scene = window.DryScene ? DryScene.create($('#scene3d'), $('#hero'), { tokens: sceneTokens, intro: () => document.documentElement.classList.contains('intro'), reduceMotion: () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches }) : null;
@@ -127,8 +113,10 @@
   }
   function layoutScene() {
     const hero = $('#hero'), sp = $('#stageSpace');
-    const an = $('#another'), anH = an.hidden ? 0 : an.offsetHeight;
-    scene.setLayout({ top: sp.offsetTop + 8, base: hero.clientHeight - 30 - anH });
+    // The drinks stand beside the readout, down to the end of their strip. Before the first pour they
+    // have the hero to themselves, so they stand a little below the words instead.
+    const empty = hero.classList.contains('empty'), body = $('.hero-body'), base = sp.offsetTop + sp.offsetHeight - (empty ? 66 : 14);
+    scene.setLayout({ top: empty ? Math.max(body.offsetTop - 4, base - Math.min(400, hero.clientWidth * 0.92)) : body.offsetTop - 2, base, words: body.offsetTop + body.offsetHeight });
   }
   // Keep the drinks standing in their strip whenever the hero changes height (status shows, buttons appear, rotation).
   if (scene && window.ResizeObserver) new ResizeObserver(() => layoutScene()).observe($('#hero'));
@@ -174,7 +162,7 @@
   function renderGauge(b, sim, now) {
     const f = Math.max(0, Math.min(1, b / SCALE_MAX)), shown = b > 0 ? Math.max(f, 0.015) : 0;
     const paint = () => {
-      $('#gFill').style.strokeDasharray = (shown * 100).toFixed(1) + ' 100';
+      $('#gFill').style.strokeDasharray = (shown * 100).toFixed(1) + ' 200';
       $('#gDot').style.transform = 'rotate(' + (shown * 180).toFixed(1) + 'deg)';
     };
     if (gaugeReady) paint();
@@ -222,7 +210,7 @@
       const { h, m, s } = dur(sim.clear - now);
       els.kicker.textContent = 'Clear by';
       flip(els.time, fmtTime(sim.clear));
-      els.day.textContent = dayLabel(sim.clear) + ' · ' + h + ' h ' + pad(m) + ' m ' + pad(s) + ' s to go';
+      els.day.textContent = dayLabel(sim.clear) + '\n' + h + ' h ' + pad(m) + ' m ' + pad(s) + ' s to go';
       frac = sim.peak > 0 ? Math.min(1, bNow / sim.peak) : 0;
       if (bNow === 0 && now < sim.clear) frac = 0.04;
     }
@@ -249,10 +237,10 @@
   function renderChart(sim) {
     const box = $('#chartBox');
     if (!sim.G) { box.innerHTML = '<div class="chart-empty">Your curve appears once there is something on the tab.</div>'; return; }
-    const W = 340, H = 200, pl = 6, pr = 10, pt = 26, pb = 26;
+    const W = 340, H = 214, pl = 2, pr = 2, pt = 30, pb = 26;
     const limit = state.profile.limit;
     const t0 = sim.start, t1 = M.dataEnd(sim), span = Math.max(t1 - t0, 60000), done = sim.complete !== false;
-    const maxB = Math.max(sim.peak * 1.15, limit * 1.8, 0.02);
+    const maxB = Math.max(sim.peak * 1.18, limit * 1.35, 0.02);
     const x = (t) => pl + (t - t0) / span * (W - pl - pr);
     const y = (b) => pt + (1 - Math.min(b, maxB) / maxB) * (H - pt - pb);
     const n = sim.points.length, step = Math.max(1, Math.floor(n / 180));
@@ -262,20 +250,16 @@
     const area = d + ' L' + x(t1).toFixed(1) + ' ' + y(0).toFixed(1) + ' Z';
     if (done) d += ' L' + x(t1).toFixed(1) + ' ' + y(0).toFixed(1);
 
-    let bands = '', from = 0;
-    zones().forEach((z, i) => {
-      const lo = from, hi = Math.min(z.to, maxB);
-      from = z.to;
-      if (hi <= lo) return;
-      const y1 = y(hi), y2 = y(lo);
-      bands += '<rect x="' + pl + '" y="' + y1.toFixed(1) + '" width="' + (W - pl - pr) + '" height="' + (y2 - y1).toFixed(1) + '" style="fill:' + z.c + ';opacity:' + z.op + '"/>';
-      if (i > 0 && y2 - y1 >= 15) bands += '<text x="' + (W - pr - 6) + '" y="' + (y1 + 12).toFixed(1) + '" text-anchor="end" class="zone-label">' + z.name + '</text>';
-    });
+    // The line takes the colour of the zone it is passing through, melting from one to the next.
+    const at = (b) => Math.max(0, Math.min(1, (y(b) - pt) / (H - pt - pb)));
+    const hot = [[0.30, '#A3264A'], [0.15, '#DB4A41'], [Math.max(limit, 0.08), '#EE7B3C'], [limit, '#F6AE3F'], [limit * 0.5, '#F7D57E'], [0, '#B9CB84']]
+      .filter((z) => z[0] <= maxB).map((z) => '<stop offset="' + at(z[0]).toFixed(3) + '" stop-color="' + z[1] + '"/>').join('');
     let limitLine = '';
     if (limit > 0 && limit < maxB) {
-      const ly = y(limit).toFixed(1);
-      limitLine = '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + ly + '" y2="' + ly + '" style="stroke:var(--text);opacity:.55" stroke-dasharray="5 4"/>'
-                + '<text x="' + (pl + 6) + '" y="' + (ly - 5) + '" class="zone-label">Legal limit ' + fmtLimit(limit) + '</text>';
+      const ly = y(limit);
+      limitLine = '<rect x="' + pl + '" y="' + pt + '" width="' + (W - pl - pr) + '" height="' + (ly - pt).toFixed(1) + '" fill="url(#cOver)"/>'
+                + '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + ly.toFixed(1) + '" y2="' + ly.toFixed(1) + '" class="c-limit"/>'
+                + '<text x="' + (W - pr - 4) + '" y="' + (ly - 6).toFixed(1) + '" text-anchor="end" class="zone-label">Legal limit ' + fmtLimit(limit) + '</text>';
     }
 
     const hrs = span / 3600e3;
@@ -286,34 +270,65 @@
       const hr = new Date(t).getHours();
       if (hr % stepH !== 0) continue;
       const xx = x(t);
-      if (xx < 40 || xx > W - 44) continue;
-      ticks += '<line x1="' + xx + '" x2="' + xx + '" y1="' + pt + '" y2="' + (H - pb) + '" style="stroke:var(--line)" stroke-dasharray="2 4"/>'
-             + '<text x="' + xx + '" y="' + (H - 8) + '" text-anchor="middle">' + pad(hr) + ':00</text>';
+      if (xx < 46 || xx > W - 46) continue;
+      ticks += '<text x="' + xx.toFixed(1) + '" y="' + (H - 6) + '" text-anchor="middle">' + pad(hr) + ':00</text>';
     }
-    const now = Date.now();
-    let nowMark = '';
-    if (now > t0 && now < t1) {
-      const nx = x(now), ny = y(bacAt(sim, now));
-      nowMark = '<line x1="' + nx + '" x2="' + nx + '" y1="' + (pt - 8) + '" y2="' + (H - pb) + '" style="stroke:var(--text)" stroke-width="1.5"/>'
-              + '<circle cx="' + nx + '" cy="' + ny + '" r="5" style="fill:var(--text)"/>'
-              + '<text x="' + nx + '" y="' + (pt - 12) + '" text-anchor="middle" class="peak-label">Now</text>';
-    }
-    const px = x(sim.peakAt), py = y(sim.peak);
-    const anchor = px > W * 0.72 ? 'end' : px < W * 0.2 ? 'start' : 'middle';
+    const now = Date.now(), px = x(sim.peakAt), py = y(sim.peak);
+    const live = now > t0 && now < t1, nx = Math.max(pl, Math.min(W - pr, live ? x(now) : now >= t1 ? W - pr : pl));
+    const anchor = px > W * 0.72 ? 'end' : px < W * 0.28 ? 'start' : 'middle';
     box.innerHTML =
-      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Blood alcohol peaks at ' + fmtBac(sim.peak) + ' around ' + fmtTime(sim.peakAt) + (done ? ' and reaches zero at ' + fmtTime(t1) : ', and the estimate cannot see when it reaches zero') + '">'
-      + '<defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2A93B" stop-opacity=".5"/><stop offset="1" stop-color="#F2A93B" stop-opacity="0"/></linearGradient></defs>'
-      + bands + ticks + limitLine
-      + '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(0) + '" y2="' + y(0) + '" style="stroke:var(--line)"/>'
-      + '<path d="' + area + '" fill="url(#ag)"/>'
-      + '<path d="' + d + '" fill="none" stroke="#F2A93B" stroke-width="2.5" stroke-linejoin="round"/>'
-      + '<circle cx="' + px + '" cy="' + py + '" r="4" fill="#F2A93B"/>'
-      + (nowMark ? '' : '<text x="' + px + '" y="' + (py - 10) + '" text-anchor="' + anchor + '" class="peak-label">Peak ' + fmtBac(sim.peak) + '</text>')
-      + nowMark
-      + '<text x="' + pl + '" y="' + (H - 8) + '">' + fmtTime(t0) + '</text>'
-      + '<text x="' + (W - pr) + '" y="' + (H - 8) + '" text-anchor="end">' + fmtTime(t1) + '</text>'
-      + '</svg>';
+      '<div class="c-read"><p class="c-when" id="cWhen"></p><p class="c-val"><b id="cVal"></b><span id="cNote"></span></p></div>'
+      + '<div class="c-plot" id="cPlot" role="slider" tabindex="0" aria-label="Moment of the night" aria-valuemin="0" aria-valuemax="' + Math.round(span / 60000) + '">'
+      + '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Blood alcohol peaks at ' + fmtBac(sim.peak) + ' around ' + fmtTime(sim.peakAt) + (done ? ' and reaches zero at ' + fmtTime(t1) : ', and the estimate cannot see when it reaches zero') + '">'
+      + '<defs><linearGradient id="cHot" gradientUnits="userSpaceOnUse" x1="0" y1="' + pt + '" x2="0" y2="' + (H - pb) + '">' + hot + '</linearGradient>'
+      + '<linearGradient id="cFade" gradientUnits="userSpaceOnUse" x1="0" y1="' + py.toFixed(1) + '" x2="0" y2="' + (H - pb) + '"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity=".03"/></linearGradient>'
+      + '<linearGradient id="cOver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E2553F" stop-opacity="0"/><stop offset="1" stop-color="#E2553F" stop-opacity=".13"/></linearGradient>'
+      + '<mask id="cMask" maskUnits="userSpaceOnUse" x="0" y="0" width="' + W + '" height="' + H + '"><rect width="' + W + '" height="' + H + '" fill="url(#cFade)"/></mask>'
+      + '<clipPath id="cPast"><rect x="0" y="0" width="' + nx.toFixed(1) + '" height="' + H + '"/></clipPath></defs>'
+      + limitLine + ticks
+      + '<g mask="url(#cMask)"><path d="' + area + '" fill="url(#cHot)" opacity=".55"/><path d="' + area + '" fill="url(#cHot)" clip-path="url(#cPast)"/></g>'
+      + '<path d="' + d + '" class="c-line ahead" stroke="url(#cHot)"/><path d="' + d + '" class="c-line" stroke="url(#cHot)" clip-path="url(#cPast)"/>'
+      + '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(0) + '" y2="' + y(0) + '" class="c-base"/>'
+      + '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="3.5" class="c-peak"/>'
+      + '<text x="' + px.toFixed(1) + '" y="' + (py - 11).toFixed(1) + '" text-anchor="' + anchor + '" class="peak-label">Peak ' + fmtBac(sim.peak) + '</text>'
+      + '<g id="cMark"><line id="cStem" y1="0" y2="' + (H - pb) + '" class="c-stem"/><circle id="cHalo" r="11" class="c-halo"/><circle id="cDot" r="6" class="c-dot"/></g>'
+      + '<text x="' + pl + '" y="' + (H - 6) + '">' + fmtTime(t0) + '</text>'
+      + '<text x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end">' + fmtTime(t1) + '</text>'
+      + '</svg></div>';
+    chartView = { sim, t0, t1, span, x, y, live, now, limit, done };
+    markChart(chartAt == null ? null : Math.max(t0, Math.min(t1, chartAt)));
   }
+  // Slide along the curve: any moment of the night, with its level. Letting go returns to now.
+  let chartView = null, chartAt = null;
+  function markChart(t) {
+    const v = chartView; if (!v || !$('#cPlot')) return;
+    chartAt = t;
+    const own = t == null, when = own ? Math.max(v.t0, Math.min(v.t1, v.now)) : t, b = bacAt(v.sim, when);
+    $('#cMark').setAttribute('transform', 'translate(' + v.x(when).toFixed(1) + ' 0)');
+    $('#cDot').setAttribute('cy', v.y(b).toFixed(1)); $('#cHalo').setAttribute('cy', v.y(b).toFixed(1));
+    $('#cStem').setAttribute('y1', own ? v.y(b).toFixed(1) : 14);
+    $('#cWhen').textContent = own && v.live ? 'Now, ' + fmtTime(when) : fmtTime(when) + ' ' + dayLabel(when).toLowerCase();
+    $('#cVal').textContent = fmtBac(b);
+    const over = b > v.limit || (v.limit === 0 && b > 0);
+    $('#cNote').textContent = over ? 'Over the limit' : b > 0 ? 'Alcohol on board' : v.done && when >= v.t1 ? 'Clear' : 'Just starting';
+    $('#cNote').dataset.tone = over ? 'over' : b > 0 ? 'some' : 'none';
+    const pl = $('#cPlot'); pl.setAttribute('aria-valuenow', Math.round((when - v.t0) / 60000)); pl.setAttribute('aria-valuetext', fmtTime(when) + ', ' + fmtBac(b));
+    pl.classList.toggle('sliding', !own);
+  }
+  (function wireChart() {
+    const box = $('#chartBox'); let on = false;
+    const move = (e) => { const r = $('#cPlot svg').getBoundingClientRect(), v = chartView; markChart(v.t0 + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * v.span); };
+    box.addEventListener('pointerdown', (e) => { if (!e.target.closest('#cPlot')) return; on = true; try { box.setPointerCapture(e.pointerId); } catch (x) {} move(e); });
+    box.addEventListener('pointermove', (e) => { if (on) move(e); });
+    ['pointerup', 'pointercancel'].forEach((k) => box.addEventListener(k, () => { if (on) { on = false; markChart(null); } }));
+    box.addEventListener('keydown', (e) => {
+      const v = chartView; if (!v || !e.target.closest('#cPlot')) return;
+      const by = { ArrowRight: 6e5, ArrowUp: 6e5, ArrowLeft: -6e5, ArrowDown: -6e5 }[e.key];
+      if (by) { e.preventDefault(); markChart(Math.max(v.t0, Math.min(v.t1, (chartAt == null ? v.now : chartAt) + by))); }
+      else if (e.key === 'Escape' && chartAt != null) markChart(null);
+    });
+    box.addEventListener('focusout', () => { if (!on) markChart(null); });
+  })();
 
   // Tab
   function shareLabel(v) { const f = SHARES.find((s) => Math.abs(s[0] - v) < 1e-6); return f ? f[1].toLowerCase() : Math.round(v * 100) + '%'; }
@@ -607,13 +622,14 @@
     const max = Math.max(0.1, limit * 1.4, Math.max.apply(null, list.map((x) => x.peak)) * 1.15);
     const y = (v) => base - (v / max) * (base - top);
     const slot = (W - left - right) / n, bw = Math.min(26, slot * 0.58);
-    let out = '<line x1="' + left + '" x2="' + (W - right) + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>';
+    let out = '<defs><linearGradient id="hOk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD37A"/><stop offset="1" stop-color="#E08A24"/></linearGradient><linearGradient id="hOver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF7E5C"/><stop offset="1" stop-color="#B3304A"/></linearGradient></defs>'
+      + '<line x1="' + left + '" x2="' + (W - right) + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>';
     out += '<line x1="' + left + '" x2="' + (W - right) + '" y1="' + y(limit).toFixed(1) + '" y2="' + y(limit).toFixed(1) + '" stroke="var(--text)" stroke-opacity=".4" stroke-dasharray="3 4"/>';
     const hi = list.reduce((a, x, k) => (x.peak > list[a].peak ? k : a), 0);
     list.forEach((x, k) => {
       const cx = left + slot * (k + 0.5), top0 = y(x.peak), ht = Math.max(2, base - top0);
       const d = new Date(x.start);
-      out += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + (base - ht).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ht.toFixed(1) + '" rx="5" fill="' + (x.peak > limit ? 'var(--over)' : 'var(--amber)') + '"/>';
+      out += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + (base - ht).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + ht.toFixed(1) + '" rx="' + (bw / 2.6).toFixed(1) + '" class="h-bar" style="--k:' + k + '" fill="url(#' + (x.peak > limit ? 'hOver' : 'hOk') + ')"/>';
       if (k === hi || n <= 6) out += '<text class="peak-label" x="' + cx.toFixed(1) + '" y="' + (base - ht - 6).toFixed(1) + '" text-anchor="middle">' + x.peak.toFixed(3) + '</text>';
       out += '<text x="' + cx.toFixed(1) + '" y="' + (base + 16) + '" text-anchor="middle">' + d.toLocaleDateString(undefined, { weekday: 'short' }) + '</text>';
       out += '<text x="' + cx.toFixed(1) + '" y="' + (base + 29) + '" text-anchor="middle">' + d.getDate() + '</text>';
@@ -1944,6 +1960,19 @@
   // Tabs: the bar swaps which screen is shown. Everything stays in the one page, so state and timers carry on.
   const TABS = ['tonight', 'plan', 'history', 'you'];
   const tabbar = $('#tabbar');
+  // Each screen has its own hour on the pans: Plan at dusk, History under the moon, You at sunrise.
+  const LANDS = {
+    plan: { p: 0.1, sunX: 0.6, herd: 0.36, trees: [['baobab', 0.87, 104, 3]], seed: 11 },
+    history: { p: 0.5, sunX: 0.6, trees: [['acacia', 0.86, 86, 5], ['acacia', 0.47, 32, 8]], seed: 23 },
+    you: { p: 1, sunX: 0.62, trees: [['baobab', 0.86, 92, 8], ['acacia', 0.4, 30, 5]], seed: 5 }
+  };
+  function paintLand(t) {
+    const c = document.querySelector('[data-land="' + t + '"]');
+    if (!c || !window.DryLand || !c.clientWidth) return;
+    const size = c.clientWidth + 'x' + c.clientHeight;
+    if (c.dataset.size !== size) { c.dataset.size = size; DryLand.panorama(c, LANDS[t]); }
+  }
+  window.addEventListener('resize', () => paintLand(document.body.dataset.tab));
   function setTab(t, scroll) {
     if (TABS.indexOf(t) < 0) t = 'tonight';
     document.body.dataset.tab = t;
@@ -1952,6 +1981,7 @@
       if (b.dataset.go === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     try { sessionStorage.setItem('dry-tab', t); } catch (e) {}
+    paintLand(t);
     if (scroll !== false) window.scrollTo(0, 0);
     if (scroll !== false && !reduceMotionPref()) {
       document.body.classList.remove('tab-anim'); void document.body.offsetWidth; document.body.classList.add('tab-anim');

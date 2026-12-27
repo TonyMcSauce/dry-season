@@ -34,7 +34,7 @@
 #hero.three{
   --sky-top:#17212F; --sky-mid:#2D2926; --sky-low:#7A3F1F; --horizon:#C8742E; --ground:#0E1522;
   --text:#F6EDDA; --muted:rgba(246,237,218,.64); --line:rgba(246,237,218,.16); --field:rgba(246,237,218,.07);
-  color-scheme:dark; border-radius:0 0 28px 28px; color:var(--text);
+  color-scheme:dark; color:var(--text);
 }
 
 *{box-sizing:border-box}
@@ -106,12 +106,11 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 /* 3D hero: the canvas fills the hero; the readout sits on top; the drinks stand in the stage strip */
 .scene3d{position:absolute;inset:0;width:100%;height:100%;display:none;z-index:0}
 .hero.three .scene3d{display:block}
-.hero > :not(.scene3d):not(.horizon):not(.stars):not(.sun-glow):not(.twinkle){position:relative;z-index:1}
+.hero > :not(.scene3d):not(.horizon):not(.stars){position:relative;z-index:1}
 .hero.three .stars,.hero.three .glass,.hero.three .horizon{display:none}
 .hero.three .hero-body{grid-template-columns:1fr}
 .stage-space{height:0}
-.hero.three .stage-space{height:clamp(300px,44svh,380px);pointer-events:none}
-.hero.three.has-another .stage-space{height:clamp(250px,calc(44svh - 70px),320px)}
+.hero.three .stage-space{pointer-events:none}
 .hero.three .another{margin-top:-6px;padding-bottom:6px}
 .hero.three{touch-action:pan-y}
 .hero.three .clear-time,.hero.three .kicker,.hero.three .clear-day{text-shadow:0 1px 14px rgba(0,0,0,.25)}
@@ -159,11 +158,11 @@ h2{font-family:var(--display);font-weight:400;font-size:1.45rem;line-height:1.1;
 .tab ul{list-style:none;margin:0;padding:0}
 .tab li{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:12px 0;border-top:1.5px dashed rgba(42,26,15,.22)}
 .tab li:last-child{border-bottom:1.5px dashed rgba(42,26,15,.22)}
-.tab li.round-h{display:block;padding:14px 0 4px;border-top:0;font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--amber-deep)}
+.tab li.round-h{display:block;padding:14px 0 4px;border-top:0;font-size:.72rem;font-weight:700;color:var(--amber-deep)}
 .tab li.round-h + li{border-top:1.5px dashed rgba(42,26,15,.22)}
 .rounds{list-style:none;margin:0 0 4px;padding:0;display:grid;gap:10px}
 .round-card .rc-body{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:transparent;color:inherit;padding:0;min-height:44px}
-.rc-when{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-amber)}
+.rc-when{font-size:.72rem;font-weight:700;color:var(--ink-amber)}
 /* The drinks wrap instead of running on in one line, so a long list never reaches the buttons beside it */
 .rc-what{font-weight:700;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .rc-meta{font-size:.8rem;color:var(--muted)}
@@ -272,13 +271,13 @@ html:has(dialog.sheet[open]),body:has(dialog.sheet[open]){overflow:hidden;oversc
 .dl-tag{margin-top:4px;padding:3px 10px;border-radius:999px;font-size:.75rem;font-weight:700;background:rgba(242,169,59,.2);color:var(--text);transition:background .4s}
 .late.history .dl-tag{background:rgba(143,180,218,.25)}
 .time-row{display:grid;grid-template-columns:1fr;gap:2px 10px;align-items:center}
-.tr-label{font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tr-label{font-size:.75rem;font-weight:700;color:var(--muted)}
 .tnudge{justify-self:start;display:flex;align-items:center}
 .tnudge button{width:44px;height:44px;border:0;background:transparent;color:var(--text);font-size:1.4rem;border-radius:12px}
 .tnudge output{display:block;min-width:104px;padding:10px 6px;text-align:center;font-weight:700;border-bottom:2px dotted var(--muted)}
 .tval{position:relative;display:block}
 .tval input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px;border:0;padding:0}
-.late-q{margin:0 0 8px;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.late-q{margin:0 0 8px;font-size:.75rem;font-weight:700;color:var(--muted)}
 .late-hint{margin:8px 0 0;font-size:.9rem;color:var(--muted)}
 .late .btn:disabled{opacity:.5}
 #lateAdd{position:sticky;bottom:10px;z-index:2;box-shadow:0 0 0 10px var(--sheet)}
@@ -445,7 +444,7 @@ html:has(dialog.sheet[open]),body:has(dialog.sheet[open]){overflow:hidden;oversc
 .set-pad{padding:6px var(--gutter) 26px}
 .set-sec{display:grid;gap:18px;padding:18px 0;border-bottom:1px solid var(--line)}
 .set-sec:last-child{border-bottom:0}
-.set-h{margin:0;font-size:.74rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--amber)}
+.set-h{margin:0;font-size:.74rem;font-weight:700;color:var(--amber)}
 .help-body{padding:8px var(--gutter) 28px;display:grid;gap:4px}
 .help-body section{padding:16px 0;border-bottom:1px solid var(--line)}
 .help-body section:last-of-type{border-bottom:0}
@@ -465,7 +464,7 @@ html:has(dialog.sheet[open]),body:has(dialog.sheet[open]){overflow:hidden;oversc
 .tour-card.top{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
 .tour-card h3{margin:0;font-family:var(--display);font-weight:400;font-size:1.35rem}
 .tour-card p{margin:0;line-height:1.45}
-.tour-step{font-size:.74rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--amber)}
+.tour-step{font-size:.74rem;font-weight:700;color:var(--amber)}
 .tour-btns{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:6px}
 .net{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 8px;animation:netIn .4s ease-out}
 .net i{width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor}
@@ -669,12 +668,12 @@ dialog.sheet::backdrop{background:rgba(6,10,18,.62);backdrop-filter:none;-webkit
 .history li{border-top:1px solid var(--line);justify-content:space-between;gap:12px;display:block;padding:0;border:0}
 .history li:last-child{border-bottom:1px solid var(--line);border:0}
 .history{list-style:none;padding:0;margin:0;display:grid;gap:10px}
-.history .h-month{margin:10px 2px 0;font-size:.78rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.history .h-month{margin:10px 2px 0;font-size:.78rem;font-weight:700;color:var(--muted)}
 .history .h-month:first-child{margin-top:0}
 .h-open{justify-content:space-between;color:inherit;text-align:left;display:flex;align-items:center;gap:14px;width:100%;min-height:76px;padding:12px 14px;border-radius:var(--r-card);border:1px solid var(--line);background:var(--surface);box-shadow:var(--shadow-soft)}
 .h-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;width:50px;height:54px;border-radius:14px;background:var(--field);flex:none}
 .h-tile b{font-family:var(--display);font-weight:400;font-size:1.35rem;line-height:1}
-.h-tile i{font-style:normal;font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.h-tile i{font-style:normal;font-size:.7rem;font-weight:700;color:var(--muted)}
 .h-main{display:flex;flex-direction:column;flex:1;min-width:0}
 .h-main .h-date{font-weight:700}
 .h-main .h-meta{font-size:.82rem;color:var(--muted);text-align:left;line-height:1.35;white-space:pre-line}
@@ -692,7 +691,7 @@ dialog.sheet::backdrop{background:rgba(6,10,18,.62);backdrop-filter:none;-webkit
 #favEmpty{margin:0 0 14px;padding:16px;border-radius:var(--r-card);border:1px dashed var(--line);text-align:center}
 #bodyDetails .settings-body{margin-top:14px;padding:18px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-soft)}
 body:not([data-tab="tonight"]) .block{padding-top:26px}
-body[data-tab="plan"] #chartBox{padding:14px 10px 6px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-soft)}
+body[data-tab="plan"] #chartBox{padding:16px 14px 10px;border-radius:var(--r-card);background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-soft)}
 
 /* Motion: screen and sheet transitions, the theme fade. Switched off by prefers-reduced-motion at the end of the file. */
 html.theming,html.theming *,html.theming *::before,html.theming *::after{transition:background-color .4s ease,color .4s ease,border-color .4s ease,fill .4s ease,stroke .4s ease,box-shadow .4s ease!important}
@@ -734,7 +733,7 @@ dialog.sheet[open]::backdrop{animation:fadeIn .3s ease both}
 .hero[data-state="over"] .g-fill{stroke:var(--over)}
 .g-limit{stroke:var(--foam);stroke-width:2.5;stroke-linecap:round;opacity:.85}
 .g-read{position:absolute;left:0;right:0;bottom:6px;display:flex;flex-direction:column;align-items:center;text-align:center}
-.g-label{font-size:.68rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.g-label{font-size:.68rem;font-weight:700;color:var(--muted)}
 .g-read b{font-family:var(--display);font-weight:400;font-size:1.75rem;line-height:1.05;font-variant-numeric:tabular-nums}
 .g-sub{display:none}
 .vitals .stats{display:grid;grid-template-columns:1fr;gap:7px;margin:0;padding:0;border:0}
@@ -764,7 +763,7 @@ dialog.sheet[open]::backdrop{animation:fadeIn .3s ease both}
 
 /* Tonight hero: gauge and number motion */
 .g-zone{fill:none;stroke:var(--over);stroke-width:9;opacity:.2}
-.g-fill{stroke:var(--ok);stroke-dasharray:0 100;transition:stroke-dasharray 1.3s cubic-bezier(.3,1.25,.5,1),stroke .6s}
+.g-fill{stroke:var(--ok);stroke-dasharray:0 200;transition:stroke-dasharray 1.3s cubic-bezier(.3,1.25,.5,1),stroke .6s}
 .g-dotwrap{transform-origin:100px 100px;transform:rotate(0deg);transition:transform 1.3s cubic-bezier(.3,1.25,.5,1)}
 .g-dot{fill:var(--foam);stroke:var(--ok);stroke-width:2.5;transition:stroke .6s}
 .hero[data-state="impaired"] .g-dot{stroke:var(--impaired)}
@@ -779,12 +778,14 @@ dialog.sheet[open]::backdrop{animation:fadeIn .3s ease both}
 
 /* Tonight hero: sizes that keep both buttons on the first screen */
 .hero-body{position:relative;display:grid;grid-template-columns:1fr auto;align-items:end;gap:8px;max-width:560px;margin:18px auto 0;margin-top:10px}
-.hero.three .stage-space,.hero.three.has-another .stage-space{height:clamp(150px,18svh,190px)}
+.hero.three .stage-space,.hero.three.has-another .stage-space{height:clamp(140px,18.5svh,190px)}
+.hero.three.empty .stage-space{height:clamp(250px,41svh,400px)}
+.hero.three.empty.has-another .stage-space{height:clamp(200px,33svh,340px)}
 /* Over the limit the note is open (the part to read), so the drinks give up a little height to keep both buttons in view */
 .hero.three[data-state="over"].has-another .stage-space{height:clamp(118px,13.5svh,155px)}
 .quick{max-width:560px;margin:0 auto;padding:18px var(--gutter) 0;padding-top:12px}
 .q-main{display:flex;align-items:center;justify-content:center;gap:10px;font-size:1.08rem;box-shadow:0 12px 26px -12px rgba(242,169,59,.6);min-height:52px}
-@media (min-height:880px){.hero.three .stage-space,.hero.three.has-another .stage-space{height:clamp(190px,22svh,230px)}}
+@media (min-height:880px){.hero.three:not(.empty) .stage-space,.hero.three:not(.empty).has-another .stage-space{height:clamp(190px,23svh,250px)}}
 
 /* Tonight hero: opening sequence. Plays once as the app opens, never when reduced motion is on, never blocks a tap */
 @keyframes riseIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
@@ -797,20 +798,6 @@ html.intro .hero-body{animation:riseIn .7s .38s var(--ease) both}
 html.intro .vitals .v-card{animation:riseIn .7s .55s var(--ease) both}
 html.intro .another{animation:riseIn .6s .95s var(--ease) both}
 html.intro .quick{animation:riseIn .6s 1.05s var(--ease) both}
-
-/* Tonight hero: ambient motion. A breathing sun and twinkling stars. Opacity and scale only, so they run on the GPU
-   and cost the page almost nothing. Off with Reduce Motion, and only drawn over the 3D hero. */
-.sun-glow,.twinkle{display:none;position:absolute;pointer-events:none;z-index:0}
-.hero.three .sun-glow,.hero.three .twinkle{display:block}
-.sun-glow{left:var(--sun-x,72%);top:var(--sun-y,55%);width:300px;height:300px;margin:-150px 0 0 -150px;border-radius:50%;
-  background:radial-gradient(circle,rgba(255,170,85,.5) 0,rgba(255,140,60,.2) 34%,rgba(255,120,50,0) 68%);
-  animation:breathe 8s ease-in-out infinite}
-@keyframes breathe{0%,100%{opacity:.45;transform:scale(.92)}50%{opacity:.95;transform:scale(1.1)}}
-.twinkle{inset:0 0 50% 0}
-.twinkle i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;background:#FFF3DC;
-  box-shadow:0 0 5px 1px rgba(255,232,190,.55);opacity:.12;animation:twinkle var(--t) ease-in-out var(--d) infinite}
-@keyframes twinkle{0%,100%{opacity:.1;transform:scale(.7)}50%{opacity:.9;transform:scale(1.2)}}
-@media (prefers-reduced-motion: reduce){.sun-glow,.twinkle{display:none!important}}
 
 /* The stash: one row per drink, on Tonight and in History */
 .stash{margin:0 0 12px;padding:14px 16px;border-radius:20px;background:var(--field);border:1px solid rgba(242,169,59,.45);gap:12px;display:block}
@@ -866,3 +853,108 @@ html.island-hang .hero{padding-top:calc(env(safe-area-inset-top) + 60px)}
 /* Messages sit in the top layer when the browser can, so one is never dimmed behind a sheet's backdrop */
 .toast[popover]{right:auto;bottom:auto;margin:0;width:max-content;height:auto;max-height:none;overflow:visible;border:0}
 .toast[popover]:not(:popover-open){display:flex}
+
+/* ---------- 7.0: the pans ---------- */
+/* The drinks stand to the right of the time, so the words keep to the left of them */
+.hero.three .readout{max-width:58%}
+.hero.three .clear-day{font-size:.95rem;line-height:1.4;max-width:min(43vw,236px);text-shadow:0 1px 10px rgba(6,10,26,.55)}
+.hero.three .clear-time{font-size:clamp(3.1rem,15vw,4.9rem);text-shadow:0 2px 22px rgba(6,10,26,.45)}
+.hero.three .kicker{color:rgba(255,244,224,.82);text-shadow:0 1px 10px rgba(6,10,26,.5)}
+.hero.three .pill-note{color:rgba(255,244,224,.8);text-shadow:0 1px 8px rgba(6,10,26,.6)}
+.hero.three .ghost{background:rgba(10,16,38,.28);border-color:rgba(255,244,224,.2)}
+.hero.three.empty .clear-day{max-width:23ch}
+/* A soft shade behind the words, so they read against the brightest sunrise */
+.hero.three .readout::before{content:"";position:absolute;z-index:-1;left:-70px;top:-60px;width:min(78vw,400px);height:calc(100% + 90px);pointer-events:none;background:radial-gradient(closest-side,rgba(22,18,56,.5),rgba(22,18,56,.3) 50%,transparent)}
+:root[data-theme="light"] #hero.three{border-radius:0 0 28px 28px}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]) #hero.three{border-radius:0 0 28px 28px}}
+
+/* The hero sits on the page with no seam */
+#hero.three{background:#0E1522}
+
+/* The instrument card: smoked glass over the water */
+.hero.three .v-card{
+  background:linear-gradient(160deg,rgba(24,32,66,.5),rgba(8,12,28,.66)); border:1px solid rgba(255,240,214,.16);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5); backdrop-filter:blur(14px) saturate(1.5);
+  box-shadow:inset 0 1px 0 rgba(255,244,224,.16),0 22px 40px -24px rgba(0,0,0,.8); border-radius:24px; padding:14px 16px 11px;
+}
+@media (prefers-reduced-transparency: reduce){.hero.three .v-card{background:#121A30;-webkit-backdrop-filter:none;backdrop-filter:none}}
+.g-track{stroke:url(#gGrad);stroke-width:10;opacity:.26}
+.g-zone{display:none}
+.hero .g-fill,.hero[data-state="impaired"] .g-fill,.hero[data-state="over"] .g-fill{stroke:url(#gGrad);stroke-width:10;filter:drop-shadow(0 0 6px rgba(255,170,80,.55))}
+.g-dot{stroke:#0E1522!important;stroke-width:3;r:7px}
+.g-limit{stroke-width:2;opacity:.9}
+.g-label{font-size:.78rem;font-weight:600;color:rgba(255,244,224,.74)}
+.g-read b{font-size:1.5rem}
+.vitals .stats{gap:8px}
+.vitals .stats dt{font-size:.75rem;color:rgba(255,244,224,.7)}
+.vitals .stats dd{font-size:.9rem}
+.estimate-note{color:rgba(255,244,224,.66)}
+.hero:not(.three) .g-label,.hero:not(.three) .vitals .stats dt,.hero:not(.three) .estimate-note{color:var(--muted)}
+
+/* Buttons with a little body: lit from above, like everything else here */
+.btn:not(.quiet),.another-btns button:not(.second),.st-log,.pick-add,.se-step .se-more{
+  background:linear-gradient(180deg,#FFC868 0%,#F5A936 52%,#EC9A26 100%); color:var(--ink);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(140,70,0,.25),0 12px 26px -14px rgba(242,169,59,.75);
+}
+.late.history #lateAdd{background:linear-gradient(180deg,#A9C8E8,#83AAD2)}
+.another-btns button.second{background:rgba(14,20,42,.62);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-color:rgba(255,244,224,.24)}
+/* One main button at a time: with Another on screen, Log a drink steps back */
+.hero.has-another ~ .quick .q-main{background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:var(--shadow-soft)}
+.hero.has-another ~ .quick .q-main svg{color:var(--ink-amber)}
+/* A button that waits is solid, so nothing shows through it */
+.late .btn:disabled{opacity:1;background:color-mix(in srgb,var(--text) 10%,var(--sheet));color:var(--muted);box-shadow:none}
+#lateAdd{bottom:0;margin:0 calc(-1 * var(--gutter)) -22px;width:auto;border:solid var(--sheet);border-width:10px var(--gutter) 14px;background-clip:padding-box!important;box-shadow:none}
+
+/* Text fades into the page before it reaches the tab bar */
+body::before{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav-h) + 30px + env(safe-area-inset-bottom));z-index:39;pointer-events:none;background:linear-gradient(to top,var(--ground) 38%,transparent)}
+@media (min-width:1000px){body::before{display:none}}
+.tabbar{box-shadow:inset 0 1px 0 rgba(255,244,224,.1),var(--nav-shadow)}
+.tabbar button svg path:first-child,.tabbar button svg circle{fill:transparent;transition:fill .3s}
+.tabbar button[aria-current="page"] svg path:first-child,.tabbar button[aria-current="page"] svg circle{fill:color-mix(in srgb,currentColor 30%,transparent)}
+.tabbar button[data-go="plan"] svg path:first-child{fill:transparent!important}
+
+/* The head of every other screen: the pans at that screen's own hour */
+.screen-head{position:relative;overflow:hidden;max-width:none;height:calc(env(safe-area-inset-top) + 206px);padding:calc(env(safe-area-inset-top) + 26px) var(--gutter) 0;margin:0 calc(50% - 50vw) 4px}
+html.island-hang .screen-head{height:calc(env(safe-area-inset-top) + 250px)}
+.head-land{position:absolute;inset:0;width:100%;height:100%;display:block}
+.screen-head::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:34px;background:linear-gradient(to top,var(--ground),transparent);pointer-events:none}
+.screen-head > p,.screen-head > h1{position:relative;z-index:1;max-width:528px;margin-inline:auto;color:#FFF4E0;text-shadow:0 2px 18px rgba(6,10,26,.5)}
+.screen-kicker{margin:0 0 2px;font-size:.98rem;font-weight:600;letter-spacing:0;text-transform:none;opacity:.86}
+.screen-head h1{font-size:clamp(2.5rem,11.5vw,3.3rem);line-height:1}
+:root[data-theme="light"] .screen-head{border-radius:0 0 28px 28px}
+:root[data-theme="light"] .screen-head::after{display:none}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]) .screen-head{border-radius:0 0 28px 28px}:root:not([data-theme="dark"]) .screen-head::after{display:none}}
+
+/* How the night plays out: a curve you can hold */
+.c-read{padding:0 2px 2px}
+.c-when{margin:0;font-size:.9rem;font-weight:600;color:var(--muted)}
+.c-val{margin:0;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.c-val b{font-family:var(--display);font-weight:400;font-size:2.35rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.c-val span{font-weight:700;font-size:.95rem;color:var(--ink-amber)}
+.c-val span[data-tone="over"]{color:var(--ink-over)}
+.c-val span[data-tone="none"]{color:var(--ink-ok)}
+.c-plot{touch-action:pan-y;cursor:ew-resize;-webkit-user-select:none;user-select:none;border-radius:12px}
+.c-line{fill:none;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 3px 7px rgba(240,130,60,.45))}
+.c-line.ahead{stroke-width:2.5;opacity:.6;filter:none}
+.c-limit{stroke:var(--over);stroke-width:1.5;stroke-dasharray:1 5;stroke-linecap:round}
+.c-base{stroke:var(--line)}
+.c-peak{fill:var(--text)}
+.c-stem{stroke:var(--text);stroke-width:1.5;opacity:.35;transition:opacity .2s}
+.c-dot{fill:#FFF8EA;stroke:#E8892E;stroke-width:3}
+.c-halo{fill:#F6AE3F;opacity:.28;transition:r .25s var(--ease)}
+.sliding .c-stem{opacity:.9}.sliding .c-halo{r:17px}
+.chart .zone-label{stroke:var(--surface);fill:var(--ink-over);font-size:10.5px}
+.chart .peak-label{font-size:12px;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.h-bar{transform-origin:0 112px;animation:barUp .7s calc(var(--k) * 45ms) var(--ease) both}
+@keyframes barUp{from{transform:scaleY(0)}to{transform:none}}
+.v-card{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr)}
+.btn.quiet{background:var(--surface)}
+.btn.quiet:active{background:var(--surface-hi)}
+/* The shade behind the words stays behind the status too */
+#hero .status{z-index:2}
+/* Small phones: the drinks give up height so the buttons sit higher */
+@media (max-width:379px){.vitals .stats dt{font-size:.7rem}.vitals .stats dd{font-size:.84rem}.vitals .stats div{gap:5px}.hero.three .v-card{padding-inline:13px;column-gap:10px}}
+@media (max-height:720px) and (max-width:999px){
+  .hero.three:not(.empty) .stage-space,.hero.three:not(.empty).has-another .stage-space{height:58px}
+  .vitals .stats{gap:4px}.hero.three .v-card{padding-block:10px 8px}
+}
