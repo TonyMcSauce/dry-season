@@ -490,3 +490,92 @@ test('rechecking keeps nights it cannot recompute, keeps order, and changes noth
   assert.deepEqual(N.recheckHistory(once, P), once);
   assert.deepEqual(N.recheckHistory(undefined, P), []);
 });
+
+// Never clear too early: 7.0.2.
+const full = (session, history) => ({ profile: P, history: history || [], stash: [], session });
+const simOf = (st, now) => M.simulate(N.simOpts(st.session, st.profile, now));
+const lateRound = (start, end, ...drinks) => ({ start, end, drinks, late: true });
+
+test('a late round merged into a live one still ends by itself, so the next night is not spread over a day', () => {
+  let s = N.addLiveDrink(full(night()), hein(1), local(18), { startAt: local(18) }).state;
+  s = N.addLiveDrink(s, hein(1), local(19), {}).state;
+  s = N.addRound(s, lateRound(local(17), local(18, 30), hein(3)), local(19, 5), 'same').state;
+  assert.equal(N.liveRound(s.session).lastAt, local(19), 'the last known drink is kept');
+  const next = local(20, 0, 24);
+  let merged = s, fresh = full(night());
+  for (let i = 0; i < 6; i++) {
+    merged = N.addLiveDrink(merged, hein(1), next + i * 60000, { startAt: next }).state;
+    fresh = N.addLiveDrink(fresh, hein(1), next + i * 60000, { startAt: next }).state;
+  }
+  const a = simOf(merged, next + 6 * 60000), b = simOf(fresh, next + 6 * 60000);
+  assert.ok(Math.abs(a.clear - b.clear) < 60000 && Math.abs(a.peak - b.peak) < 1e-6, 'the same six beers give the same night');
+});
+
+test('a merged live round is known to run at least to the end of the late round', () => {
+  const m = N.mergeRounds({ id: 'a', start: local(20), end: null, lastAt: local(20, 10), drinks: [hein(1)] },
+    { start: local(20), end: local(22), drinks: [hein(3)] });
+  assert.equal(m.end, null);
+  assert.equal(m.lastAt, local(22));
+});
+
+test('a live round saved without its last drink time falls back to the drinks in it', () => {
+  const r = { id: 'a', start: local(18), end: null, drinks: [Object.assign(hein(2), { at: local(19) })] };
+  const s = N.settle(full(night(r)), local(18, 0, 24));
+  assert.equal(s.session.rounds[0].end, local(19));
+});
+
+test('last night logged as two rounds is judged together, not one round at a time', () => {
+  const now = local(8);
+  const s1 = N.addRound(full(night()), lateRound(local(20, 0, 22), local(23, 0, 22), hein(4)), now);
+  assert.equal(s1.outcome.action, 'history', 'the first alone had cleared');
+  const r = N.addRound(s1.state, lateRound(local(23, 0, 22), local(2), hein(4)), now);
+  assert.equal(r.outcome.action, 'continue');
+  assert.equal(r.state.session.rounds.length, 2);
+  assert.equal(r.state.history.length, 0, 'never in History and on the tab at once');
+  assert.ok(simOf(r.state, now).clear > now, 'still not clear');
+  // the other way round gives the same night
+  const o1 = N.addRound(full(night()), lateRound(local(23, 0, 22), local(2), hein(4)), now);
+  const o2 = N.addRound(o1.state, lateRound(local(20, 0, 22), local(23, 0, 22), hein(4)), now);
+  assert.equal(simOf(o2.state, now).clear, simOf(r.state, now).clear);
+});
+
+test('two rounds of one night that has cleared become one night in History', () => {
+  const now = local(18);
+  const a = N.addRound(full(night()), lateRound(local(20, 0, 22), local(22, 0, 22), hein(2)), now);
+  const b = N.addRound(a.state, lateRound(local(22, 0, 22), local(23, 0, 22), hein(2)), now);
+  assert.equal(b.outcome.action, 'history');
+  assert.equal(b.state.history.length, 1);
+  assert.equal(b.state.history[0].count, 4);
+  assert.equal(b.state.session.rounds.length, 0);
+});
+
+test('logging the same past times twice asks, and never replaces the first silently', () => {
+  const now = local(18), sav = { name: 'Savanna', abv: 6, ml: 330, qty: 2, share: 1 };
+  const a = N.addRound(full(night()), lateRound(local(20, 0, 22), local(23, 0, 22), hein(4)), now);
+  const again = lateRound(local(20, 0, 22), local(23, 0, 22), sav);
+  const p = N.place(a.state.session, P, again, now, a.state.history);
+  assert.ok(p.overlap);
+  assert.throws(() => N.addRound(a.state, again, now), /overlap choice needed/);
+  assert.equal(N.addRound(a.state, again, now, 'extra').state.history[0].count, 6);
+  assert.equal(N.addRound(a.state, lateRound(local(20, 0, 22), local(23, 0, 22), hein(4)), now, 'same').state.history[0].count, 4);
+});
+
+test('nights that do not touch stay apart, and a night saved while it is still on the tab is not counted twice', () => {
+  const now = local(18);
+  const a = N.addRound(full(night()), lateRound(local(20, 0, 20), local(22, 0, 20), hein(3)), now);
+  const b = N.addRound(a.state, lateRound(local(20, 0, 22), local(22, 0, 22), hein(3)), now);
+  assert.equal(b.state.history.length, 2);
+  const on = full(night({ id: 'x', start: local(14), end: local(16), drinks: [hein(4)] }));
+  on.history = N.saveToHistory([], N.summarize(on.session, P, now));
+  const c = N.addRound(on, lateRound(local(16, 30), local(17), hein(1)), now);
+  assert.equal(c.state.session.rounds.length, 2);
+  assert.equal(c.state.history.length, 1);
+});
+
+test('a new night you chose to start counts from zero for the drinks you have now', () => {
+  const now = local(23);
+  const old = N.summarize(night({ start: local(18), end: local(22), drinks: [hein(8)] }), P, now);
+  const r = N.addLiveDrink(full(night(), [old]), hein(1), now, { startAt: now });
+  assert.equal(r.state.session.rounds.length, 1);
+  assert.equal(r.state.history.length, 1);
+});
