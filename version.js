@@ -3,9 +3,15 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '6.1.21';
+self.DRY_VERSION = '7.0.0';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '7.0.0', items: [
+    'A whole new Tonight. Your bottle and glass now stand on the still water of the pans, with baobabs and a family of elephants on the horizon. Watch the first pour.',
+    'The sky keeps time with your night: the sun sets when you start, the moon comes up, and the sun rises when you are clear.',
+    'How the night plays out is now a curve you can hold. Slide your finger along it to see your level at any moment.',
+    'Plan, History and You each have their own view of the pans, with clearer buttons and charts throughout.'
+  ] },
   { v: '6.1.21', items: [
     'Fixed: long drink names in your stash, the Open buttons and History now wrap onto a second line instead of being cut short with dots.'
   ] },

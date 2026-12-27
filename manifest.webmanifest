@@ -32,6 +32,7 @@
   ],
   "screenshots": [
     { "src": "screenshots/night.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Countdown to clear, with your driving status" },
+    { "src": "screenshots/plan.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "How the night plays out, a curve you can slide along" },
     { "src": "screenshots/risk.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Blackout risk scale and pacing nudge" },
     { "src": "screenshots/picker.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Pick a drink, with your favourites up top" }
   ]

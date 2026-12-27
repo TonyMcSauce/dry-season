@@ -36,10 +36,15 @@ def main():
                         pg.evaluate('window.scrollTo(0, 800)')
                     pg.wait_for_timeout(1200)
                     box = lambda: pg.locator('.island').bounding_box()
+                    # The opening spring takes longer when frames are slow (no graphics chip here). It has 6 s to
+                    # arrive, and from then on it must not move at all.
+                    want = round(126 + 2 * ear, 1)
+                    end = time.time() + 6
+                    while round(box()['width'], 1) != want and time.time() < end:
+                        pg.wait_for_timeout(100)
                     widths = []
                     for _ in range(6):
                         widths.append(round(box()['width'], 1)); pg.wait_for_timeout(1000)
-                    want = round(126 + 2 * ear, 1)
                     assert set(widths) == {want}, f'{vw} {mode or "floating"}: compact width drifted {widths}, want {want}'
                     assert abs(box()['height'] - 36.67) < 0.5
                     if mode:
