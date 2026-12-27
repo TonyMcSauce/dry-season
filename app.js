@@ -673,9 +673,47 @@
     save(); renderHistory(); toast('Night saved');
   });
   $('#newNight').addEventListener('click', () => {
-    if (state.session.rounds.length && !confirm('Clear the tab and start a new night?')) return;
-    state.session = newSession(); save(); renderAll(); toast('Fresh tab, fresh night');
+    const fresh = (saveIt) => withUndo(() => {
+      const now = Date.now(), entry = saveIt ? N.summarize(state.session, state.profile, now) : null;
+      state = Object.assign({}, state, { session: newSession(), history: entry ? N.saveToHistory(state.history, entry) : state.history });
+    }, saveIt ? 'Night saved. Fresh tab, fresh night' : 'Fresh tab, fresh night');
+    if (!state.session.rounds.length) { fresh(false); return; }
+    const now = Date.now(), e = N.summarize(state.session, state.profile, now);
+    const kept = !e.G || state.history.some((h) => h.start === e.start && h.count === e.count && Math.abs(h.G - e.G) < 0.01);
+    const onBoard = e.G > 0 && !(known(e.clear) && now >= e.clear);
+    askSheet({
+      land: { p: 1, sunX: 0.5, trees: [['baobab', 0.85, 78, 8], ['acacia', 0.16, 40, 5]], seed: 5 },
+      title: 'Start a new night?',
+      fact: 'Tonight: ' + drinkCount(e.count) + ', from ' + fmtTime(e.start),
+      text: onBoard
+        ? (known(e.clear) ? 'You\'ll probably still have alcohol on board until about ' + fmtTime(e.clear) + ' ' + dayIn(e.clear) + '.' : 'You still have alcohol on board.') + ' A new night counts from zero, so the app will say you\'re clear before your body is.'
+        : 'Your tab empties and the count goes back to zero.',
+      care: onBoard,
+      yes: kept ? 'Start a new night' : 'Save it and start fresh', onYes: () => fresh(!kept),
+      alt: kept ? '' : 'Start without saving', onAlt: () => fresh(false),
+      no: 'Keep this night'
+    });
   });
+
+  // Questions in the app's own voice, in place of the phone's grey alert box
+  const askDlg = $('#confirmBox');
+  let asked = null;
+  const drinkCount = (n) => n + (n === 1 ? ' drink' : ' drinks');
+  /** o: { land, title, fact, text, care, yes, onYes, alt, onAlt, no }. Closing it any other way means no. */
+  function askSheet(o) {
+    asked = o;
+    $('#cbTitle').textContent = o.title; $('#cbFact').textContent = o.fact || ''; $('#cbText').textContent = o.text;
+    $('#cbText').classList.toggle('care', !!o.care);
+    $('#cbYes').textContent = o.yes; $('#cbAlt').textContent = o.alt || ''; $('#cbAlt').hidden = !o.alt; $('#cbNo').textContent = o.no;
+    askDlg.showModal(); askDlg.scrollTop = 0;
+    if (window.DryLand) DryLand.panorama($('#cbLand'), o.land);
+  }
+  const answer = (key) => () => { const o = asked; askDlg.close(); if (o && o[key]) o[key](); };
+  $('#cbYes').addEventListener('click', answer('onYes'));
+  $('#cbAlt').addEventListener('click', answer('onAlt'));
+  $('#cbNo').addEventListener('click', () => askDlg.close());
+  askDlg.addEventListener('click', (e) => { if (e.target === askDlg) askDlg.close(); });
+  askDlg.addEventListener('close', () => { asked = null; });
 
   // Share
   $('#shareBtn').addEventListener('click', async () => {
@@ -1403,10 +1441,16 @@
   $('#untilUp').addEventListener('click', () => setDraft({ end: draft.end + 15 * MIN }));
   $('#lateAdd').addEventListener('click', () => (editing ? saveEdit() : commitLate()));
   $('#lateRemove').addEventListener('click', () => {
-    if (!editing || !confirm('Remove this round?')) return;
-    nightNote = null;
-    state = N.removeRound(state, editing.id);
-    save(); late.close(); renderAll(); toast('Round removed');
+    const id = editing && editing.id, r = id && state.session.rounds.find((x) => x.id === id);
+    if (!r) return;
+    askSheet({
+      land: { p: 0.1, sunX: 0.5, trees: [['baobab', 0.85, 78, 3]], herd: 0.16, seed: 11 },
+      title: 'Remove this round?',
+      fact: r.drinks.map((d) => d.qty + ' \u00d7 ' + d.name).join(', '),
+      text: 'It comes off tonight\'s tab, and your clear time is worked out again without it.',
+      yes: 'Remove round', no: 'Keep it',
+      onYes: () => { nightNote = null; late.close(); withUndo(() => { state = N.removeRound(state, id); }, 'Round removed'); }
+    });
   });
   $('#lateBack').addEventListener('click', showLateMain);
   $('#ovSame').addEventListener('click', () => commitLate('same'));
