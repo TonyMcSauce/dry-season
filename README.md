@@ -10,7 +10,7 @@ A small, good looking web app that estimates when your body will be clear of alc
 * **A curve you can hold.** *How the night plays out* now leads Plan. Slide a finger along it to see your level at any moment. Arrow keys work too.
 * **Every screen has its hour.** Plan is dusk, History is moonlight, You is sunrise.
 * **One main button at a time,** solid waiting buttons, filled tab icons, and text that fades before it reaches the tab bar.
-* **Kind to slower phones.** The scene steps its quality down if a phone struggles, stops when it is off screen, and holds still with Reduce Motion on.
+* **Kind to slower phones.** The scene steps its quality down if a phone struggles, rests when it is off screen or behind a sheet, never lets slow frames pile up, and holds still with Reduce Motion on.
 
 ## New in 6.1: safer estimates
 

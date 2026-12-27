@@ -525,7 +525,7 @@
 
     // ---- camera, layout and tilt
     const tilt = { x: 0, y: 0, tx: 0, ty: 0 }, slosh = { x: 0, v: 0 };
-    let layout = { top: 0, base: 0 }, dist = 9, W = 1, Hh = 1, shift = 0, lift = 0, tier = 2;
+    let layout = { top: 0, base: 0 }, dist = 9, W = 1, Hh = 1, shift = 0, lift = 0, tier = 2, blank = true;
     const T = Math.tan(17 * Math.PI / 180), EYE = 0.6;
     const pixels = () => Math.min(root.devicePixelRatio || 1, [1, 1.5, 2.5][tier]);
     /** World x that lands on screen pixel sx at depth z. */
@@ -558,7 +558,7 @@
       const vw = nightSpan({ aspect: W / Hh, height: Hh, dist: dist - NIGHT_Z - 5 }), nh = Math.min(vw * NH / NW, 84 * perPx(NIGHT_Z));
       bacPlane.scale.set(vw, nh, 1); bacPlane.position.set(worldX(W / 2, NIGHT_Z), nh / 2 - nh * 6 / NH, NIGHT_Z);
       placeHerd(); aim(0); camera.updateMatrixWorld(); applyHour();
-      dirty = true;
+      dirty = blank = true;                           // resizing wipes the canvas, so it is redrawn even behind a sheet
     }
     function aim(k) {
       const d = dist * (1 + 0.2 * k); const y = Math.max(0.3, EYE - tilt.y * 0.22);
@@ -580,7 +580,7 @@
     });
 
     // ---- loop. The water, stars and bubbles live at about 30 frames a second, and at full speed while something
-    // is happening. It stops when the hero is off screen. A slow phone steps down a tier; the slowest draws only on change.
+    // is happening. It stops when the hero is off screen or behind a sheet. A slow phone steps down a tier; the slowest draws only on change.
     let introAt = (opts && opts.intro && opts.intro() && !reduce()) ? performance.now() : null;
     const settle = (k) => 1 - Math.pow(1 - clamp01(k), 3);
     let visible = true, last = 0, clock = 0, since = 0, slow = 0, drawn = 0, drewLast = false;
@@ -594,6 +594,29 @@
       slow = gap > 55 ? slow + (gap > 160 ? 6 : 1) : Math.max(0, slow - 0.5);
       if (slow >= 12) { tier -= gap > 160 ? tier : 1; slow = 0; drawn = 0; resize(); }
     }
+    // The browser draws in the background, so the page can feel quick while pictures pile up behind it. A fence says
+    // when a picture is really finished. Nothing new is started while one is badly late, and after a slow one the
+    // scene rests for as long as it took, so taps always get their turn. A healthy phone never waits here.
+    const ctx = renderer.getContext();
+    let fence = null, fenceAt = 0, restUntil = 0, heavy = false;
+    function busy(now) {
+      if (fence) {
+        const took = now - fenceAt, done = ctx.getSyncParameter(fence, ctx.SYNC_STATUS) === ctx.SIGNALED;
+        if (done || took > 4000) {
+          ctx.deleteSync(fence); fence = null; heavy = took > 100;
+          if (heavy) { restUntil = now + Math.min(1000, took); if (tier && took > 160 && drawn > 2) { tier = 0; resize(); } }
+        } else if (took > 100) return true;
+      }
+      return now < restUntil;
+    }
+    // Without a graphics chip the processor does all of it: start with the simplest version
+    (function () {
+      const info = ctx.getExtension('WEBGL_debug_renderer_info'), name = String(ctx.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER));
+      if (/swiftshader|llvmpipe|software|basic render/i.test(name)) tier = 0;
+    })();
+    /** A sheet over the hero dims it and takes all the attention, so the scene holds still behind it. */
+    const covered = () => !!document.querySelector('dialog[open]');
+
     function draw(offB, offG) {
       bottlePivot.position.y += offB; glassGroup.position.y += offG; groundLime.position.y += offG;
       const b = beerMat.uniforms, l = bottleMat.uniforms;
@@ -604,11 +627,12 @@
       aim(pull); camera.updateMatrixWorld();
       renderMirror(); renderer.render(scene, camera);
       bottlePivot.position.y -= offB; glassGroup.position.y -= offG; groundLime.position.y -= offG;
-      dirty = false; drawn++;
+      dirty = blank = false; drawn++;
+      if (!fence && ctx.fenceSync) { fence = ctx.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0); ctx.flush(); fenceAt = performance.now(); }
     }
     function loop(now) {
       const gap = last ? now - last : 16, dt = Math.min(0.05, gap / 1000); last = now;
-      if (visible && !document.hidden) {
+      if (visible && !document.hidden && (blank || !covered())) {
         if (drewLast) judge(gap);
         drewLast = false;
         const still = reduce(), k = still ? 1 : 1 - Math.pow(0.002, dt);
@@ -617,7 +641,8 @@
         // The beer is a damped pendulum: it swings when the phone moves and settles level
         if (!still) { slosh.v += (-(tilt.x - nx) * 26 - slosh.x * 90) * dt; slosh.v *= Math.pow(0.12, dt); slosh.x = Math.max(-0.22, Math.min(0.22, slosh.x + slosh.v * dt)); }
         tilt.x = nx; tilt.y = ny;
-        if (anim) stepPour(dt);
+        // The pour keeps to the clock: a slow device sees fewer pictures of it, never a longer one
+        if (anim) for (let left = heavy || tier === 0 ? Math.min(1, gap / 1000) : dt; left > 0 && anim; left -= 0.05) stepPour(Math.min(0.05, left));
         else if (state === 'night' && Math.abs(level - target) > 0.002) setLevel(level + (target - level) * (still ? 1 : Math.min(1, dt * 2.5)));
         glassDew.visible = level > 0.05;
         if (Math.abs(hour - shownHour) > 0.004) applyHour();
@@ -634,7 +659,7 @@
           if (t > 1.7) introAt = null;
           else { offB = (1 - settle((t - 0.2) / 1)) * 0.7; offG = (1 - settle((t - 0.42) / 1)) * 0.7; dirty = true; }
         }
-        if (dirty) { draw(offB, offG); drewLast = true; }
+        if (dirty && !busy(now)) { draw(offB, offG); drewLast = true; }
       } else drewLast = false;
       root.requestAnimationFrame(loop);
     }
