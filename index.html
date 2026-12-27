@@ -595,6 +595,21 @@
   </div>
 </aside>
 
+<dialog class="sheet ask" id="confirmBox" aria-labelledby="cbTitle" aria-describedby="cbFact cbText">
+  <canvas class="ask-land" id="cbLand" aria-hidden="true"></canvas>
+  <div class="grab" aria-hidden="true"></div>
+  <div class="ask-body">
+    <h3 class="ask-title" id="cbTitle" tabindex="-1" autofocus></h3>
+    <p class="ask-fact" id="cbFact"></p>
+    <p class="ask-text" id="cbText"></p>
+    <div class="ask-acts">
+      <button class="btn" id="cbYes" type="button"></button>
+      <button class="btn quiet" id="cbAlt" type="button" hidden></button>
+      <button class="link-btn" id="cbNo" type="button"></button>
+    </div>
+  </div>
+</dialog>
+
 <dialog class="sheet news" id="news" aria-labelledby="newsH">
   <div class="grab" aria-hidden="true"></div>
   <div class="news-head" tabindex="-1" autofocus>

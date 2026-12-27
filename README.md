@@ -12,6 +12,8 @@ A small, good looking web app that estimates when your body will be clear of alc
 * **One main button at a time,** solid waiting buttons, filled tab icons, and text that fades before it reaches the tab bar.
 * **Kind to slower phones.** The scene steps its quality down if a phone struggles, rests when it is off screen or behind a sheet, never lets slow frames pile up, and holds still with Reduce Motion on.
 
+**7.0.1:** starting a new night and removing a round now ask in the app's own sheet instead of the browser's grey box. You can save first, it tells you if there is still alcohol on board, and both can be undone.
+
 ## New in 6.1: safer estimates
 
 * **6.1.10: a low level.** When you are heading for less than 0.02%, the status says *Low level: alcohol on board* instead of *impaired*. One beer no longer sounds alarming. It still never says *Clear* until you are at 0.000%.

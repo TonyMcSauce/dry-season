@@ -3,9 +3,13 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '7.0.0';
+self.DRY_VERSION = '7.0.1';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '7.0.1', items: [
+    'Starting a new night now asks properly. You can save the night first, see if you still have alcohol on board, and undo it if you change your mind.',
+    'Removing a round asks the same way, and has Undo too.'
+  ] },
   { v: '7.0.0', items: [
     'A whole new Tonight. Your bottle and glass now stand on the still water of the pans, with baobabs and a family of elephants on the horizon. Watch the first pour.',
     'The sky keeps time with your night: the sun sets when you start, the moon comes up, and the sun rises when you are clear.',

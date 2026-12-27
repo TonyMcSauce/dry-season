@@ -152,7 +152,6 @@ const checks = [
     const sim = M.simulate(Object.assign({ rounds: [past] }, PROFILE, { fed: false }));
     const entry = { start: sim.start, clear: sim.clear, G: sim.G, peak: sim.peak, count: 3, rounds: [Object.assign({ id: 'h1', late: true }, past)] };
     const { page, errors } = await open(browser, url, Object.assign({}, EMPTY, { history: [entry] }));
-    page.on('dialog', (d) => d.accept());
     await logRound(page, { from: 'Lunch', fromUp: 4, until: '4 h ago', heineken: 6 });
     await page.click('#lateAdd');
     await lateClosed(page);
@@ -165,7 +164,8 @@ const checks = [
     assert.match(await text(page, '#rounds li'), /14:00 to 17:45/);
     await page.locator('#rounds li .rc-open').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'Remove round' }).click();
+    await page.click('#lateRemove');
+    await page.click('#cbYes');
     await lateClosed(page);
     assert.equal(await page.locator('#rounds li').count(), 0);
     assert.equal((await text(page, '#clearTime')).trim(), 'Clear');
@@ -234,7 +234,6 @@ const checks = [
   ,
   ['the 3D hero: a sealed bottle when empty, a pour for the first round, then the night', async (browser, url) => {
     const { page, errors } = await open(browser, url, EMPTY);
-    page.on('dialog', (d) => d.accept());
     assert.equal(await page.locator('#hero.three').count(), 1, '3D hero is on');
     assert.equal(await page.locator('#scene3d').getAttribute('data-state'), 'empty');
     assert.equal((await text(page, '#clearTime')).trim(), 'Clear');
@@ -248,7 +247,8 @@ const checks = [
     await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'night', null, { timeout: 90000 });
     assert.equal(await page.locator('#hero.empty').count(), 0);
     await page.locator('#rounds li .rc-open').first().click();
-    await page.getByRole('button', { name: 'Remove round' }).click();
+    await page.click('#lateRemove');
+    await page.click('#cbYes');
     await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'empty', null, { timeout: 15000 });
     assert.deepEqual(errors, []);
     await page.close();
@@ -938,6 +938,40 @@ const checks = [
       await page.click('[data-go=' + t + ']');
       assert.ok(await page.evaluate((k) => { const c = document.querySelector('[data-land=' + k + ']'); return c.width > 390 && c.getContext('2d').getImageData(20, 20, 1, 1).data[3] === 255; }, t), t + ' has its view');
     }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['starting a new night asks in the app itself: keep, save first, or start without saving, with Undo', async (browser, url) => {
+    const saved = JSON.parse(JSON.stringify(EMPTY));
+    saved.session.loggedAt = local(21, 59);
+    saved.session.rounds = [{ id: 'a', start: local(18), end: local(20), lastAt: local(21, 59), drinks: [hein(5)], late: false }];
+    const { page, errors } = await open(browser, url, saved);
+    let alerts = 0; page.on('dialog', (d) => { alerts++; d.dismiss(); });
+    const stored = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('dryseason.v1')); return [s.session.rounds.length, s.history.length]; });
+    const isOpen = () => page.evaluate(() => document.getElementById('confirmBox').open);
+    await page.click('#newNight');
+    assert.equal(await text(page, '#cbTitle'), 'Start a new night?');
+    assert.match(await text(page, '#cbFact'), /5 drinks, from 18:00/);
+    assert.match(await text(page, '#cbText'), /alcohol on board until about \d\d:\d\d/, 'says so when the body is not clear yet');
+    await page.waitForTimeout(600);                    // the sheet slides up
+    for (const b of ['#cbYes', '#cbAlt', '#cbNo']) { const r = await page.locator(b).boundingBox(); assert.ok(r.height >= 44 && r.y + r.height <= 844 && r.x >= 0 && r.x + r.width <= 390, b + ' is in reach'); }
+    await page.click('#cbNo');
+    assert.equal(await isOpen(), false);
+    assert.equal((await page.evaluate(() => document.querySelectorAll('#rounds li').length)), 1, 'keeping it changes nothing');
+    await page.click('#newNight'); await page.keyboard.press('Escape');
+    assert.equal(await isOpen(), false);
+    await page.click('#newNight'); await page.click('#cbYes');
+    assert.deepEqual(await stored(), [0, 1], 'saved, then a fresh tab');
+    await page.click('#toastUndo');
+    assert.deepEqual(await stored(), [1, 0], 'Undo puts back the tab and History');
+    await page.click('#newNight'); await page.click('#cbAlt');
+    assert.deepEqual(await stored(), [0, 0], 'started without saving');
+    await page.click('#toastUndo');
+    await page.click('#saveNight'); await page.click('#newNight');
+    assert.equal(await page.locator('#cbAlt').isVisible(), false, 'already saved, so no need to ask about saving');
+    await page.click('#cbYes');
+    assert.deepEqual(await stored(), [0, 1], 'and never saved twice');
+    assert.equal(alerts, 0, 'no browser alert boxes');
     assert.deepEqual(errors, []);
     await page.close();
   }]
