@@ -184,9 +184,20 @@
     });
   }
 
-  /** Add a night to History. A night already there (same start) is replaced, never listed twice. */
-  const pushHistory = (history, entry) =>
-    (history || []).filter((h) => h.start !== entry.start).concat([entry]).slice(-HISTORY_MAX);
+  /** The same night: one they share a round with. Nights saved before rounds existed go by their start. */
+  function sameNight(a, b) {
+    const ra = a.rounds || [], rb = b.rounds || [];
+    if (!ra.length || !rb.length) return a.start === b.start;
+    return ra.some((x) => rb.some((y) => x.id === y.id));
+  }
+
+  /** Add a night to History. A night already there is replaced, never listed twice, even if its times were edited since. */
+  const pushHistory = (history, entry) => (history || []).filter((h) => !sameNight(h, entry)).concat([entry]).slice(-HISTORY_MAX);
+
+  /** True when this night is in History exactly as it stands now. */
+  const isSaved = (history, entry) => (history || []).some((h) => sameNight(h, entry) && h.start === entry.start
+    && h.count === entry.count && !!h.fed === !!entry.fed && Math.abs(h.G - entry.G) < 0.01
+    && (h.clear === entry.clear || Math.abs(h.clear - entry.clear) < 60000 || (!Number.isFinite(h.clear) && !Number.isFinite(entry.clear)) || h.clear == null));
   const emptyNight = (rounds) => ({ v: 5, rounds, fed: false, driveAt: null, water: null });
 
   /**
@@ -214,7 +225,10 @@
     if (p.action === 'fresh') {
       outcome.archived = state.session.rounds.length > 0;
       const history = outcome.archived ? pushHistory(past, summarize(state.session, state.profile, now)) : past;
-      const session = Object.assign(emptyNight(withRound(back)), { fed: ate });
+      // What was set for the time ahead belongs to the new night: a drive still to come, and a meal ticked after the old one cleared.
+      const was = state.session, cleared = outcome.archived ? summarize(was, state.profile, now).clear : 0;
+      const session = Object.assign(emptyNight(withRound(back)), {
+        fed: ate || (!!was.fed && (was.fedAt || 0) > cleared), driveAt: was.driveAt > now ? was.driveAt : null });
       return { state: Object.assign({}, state, { session, history }), outcome };
     }
     const next = withSession(state, { rounds: withRound(state.session.rounds.concat(back)), fed: !!state.session.fed || ate });
@@ -425,23 +439,20 @@
   }
 
   /**
-   * Move a round's start or end by deltaMs. The start stays after the round
-   * before and no later than its own end (or now); the end stays between its own
-   * start and the next round's start, never past now.
+   * Move a round's start or end by deltaMs, inside the room it has (see editRoom). The start stays no later
+   * than its own end; the end stays after its own start, never past now.
    */
   function nudgeRound(state, id, edge, deltaMs, now) {
-    const rounds = state.session.rounds.slice().sort(byStart);
-    const i = rounds.findIndex((r) => r.id === id);
-    if (i < 0) return state;
-    const r = rounds[i], prev = rounds[i - 1], next = rounds[i + 1];
+    const r = state.session.rounds.find((x) => x.id === id);
+    if (!r) return state;
+    const { lo, hi: last } = editRoom(state.session, id, now);
     let patch;
     if (edge === 'start') {
-      const lo = prev ? endOf(prev, now) : -Infinity, hi = Math.min(endOf(r, now), now);
+      const hi = Math.min(endOf(r, now), now);
       patch = { start: Math.max(lo, Math.min(hi, r.start + deltaMs)) };
     } else {
       if (r.end == null) return state;
-      const hi = Math.min(now, next ? next.start : now);
-      patch = { end: Math.max(r.start, Math.min(hi, r.end + deltaMs)) };
+      patch = { end: Math.max(r.start, Math.min(last, now, r.end + deltaMs)) };
     }
     return editRound(state, id, patch);
   }
@@ -504,7 +515,7 @@
   }
 
   const api = { newId, migrate, simOpts, liveRound, lastDrink, endOf, place, mergeRounds, summarize,
-    addRound, addLiveDrink, finishLive, editRound, removeRound, settle, keyOf, saveToHistory: pushHistory,
+    addRound, addLiveDrink, finishLive, editRound, removeRound, settle, keyOf, saveToHistory: pushHistory, isSaved,
     startChoices, startClash, lastFinished, editRoom, fitEdit, HISTORY_REV, recheckHistory, stashOf, stashCount, latestStash, migrateStash, stashAdd, stashSet,
     stashRemove, clearStash, useStash, openStash, catchUpDue, catchUpSource, catchUpDrink, catchUp, nudgeRound, recentDrinks, lessOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -86,6 +86,7 @@
 
     const bands = q('.hz-bands'), labels = q('.hz-labels');
     while (bands.children.length > g.bands.length) { bands.lastChild.remove(); labels.lastChild.remove(); }
+    let free = 0;                                       // where the next label may start, so close rounds never write over each other
     g.bands.forEach((b, i) => {
       let rect = bands.children[i], text = labels.children[i];
       if (!rect) { rect = document.createElementNS(NS, 'rect'); text = document.createElementNS(NS, 'text'); bands.appendChild(rect); labels.appendChild(text); }
@@ -93,7 +94,9 @@
       rect.setAttribute('x', f1(b.x)); rect.setAttribute('width', f1(b.w));
       rect.style.x = f1(b.x) + 'px'; rect.style.width = f1(b.w) + 'px';
       text.setAttribute('y', 14); text.setAttribute('x', f1(b.x + 5));
-      text.textContent = b.label;
+      const room = b.x + 5 >= free;
+      text.textContent = room ? b.label : '';
+      if (room) free = b.x + 5 + String(b.label).length * 8 + 6;
     });
 
     const live = view.rounds.length > 0;

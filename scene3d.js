@@ -583,6 +583,7 @@
     // is happening. It stops when the hero is off screen or behind a sheet. A slow phone steps down a tier; the slowest draws only on change.
     let introAt = (opts && opts.intro && opts.intro() && !reduce()) ? performance.now() : null;
     const settle = (k) => 1 - Math.pow(1 - clamp01(k), 3);
+    const shown = { x: 0, y: 0 };
     let visible = true, last = 0, clock = 0, since = 0, slow = 0, drawn = 0, drewLast = false;
     if (root.IntersectionObserver) new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible) dirty = true; }).observe(host);
     function judge(gap) {
@@ -599,6 +600,11 @@
     // scene rests for as long as it took, so taps always get their turn. A healthy phone never waits here.
     const ctx = renderer.getContext();
     let fence = null, fenceAt = 0, restUntil = 0, heavy = false;
+    /** Behind a sheet, off screen or in the background nobody is waiting, so that time says nothing about the phone. */
+    function forget() { if (fence) { ctx.deleteSync(fence); fence = null; } }
+    document.addEventListener('visibilitychange', () => { forget(); drewLast = false; last = 0; });
+    // The phone took the graphics memory back and has returned it: everything is drawn again, reflections too
+    renderer.domElement.addEventListener('webglcontextrestored', () => { fence = null; restUntil = 0; drewLast = false; envHour = -1; shownHour = -1; bacKey = ''; resize(); });
     function busy(now) {
       if (fence) {
         const took = now - fenceAt, done = ctx.getSyncParameter(fence, ctx.SYNC_STATUS) === ctx.SIGNALED;
@@ -627,7 +633,7 @@
       aim(pull); camera.updateMatrixWorld();
       renderMirror(); renderer.render(scene, camera);
       bottlePivot.position.y -= offB; glassGroup.position.y -= offG; groundLime.position.y -= offG;
-      dirty = blank = false; drawn++;
+      dirty = blank = false; drawn++; shown.x = tilt.x; shown.y = tilt.y;
       if (!fence && ctx.fenceSync) { fence = ctx.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0); ctx.flush(); fenceAt = performance.now(); }
     }
     function loop(now) {
@@ -637,7 +643,7 @@
         drewLast = false;
         const still = reduce(), k = still ? 1 : 1 - Math.pow(0.002, dt);
         const nx = tilt.x + (tilt.tx - tilt.x) * k, ny = tilt.y + (tilt.ty - tilt.y) * k, moved = Math.abs(nx - tilt.x) > 1e-4 || Math.abs(ny - tilt.y) > 1e-4;
-        if (moved) dirty = true;
+        if (moved && (drag || Math.hypot(nx - shown.x, ny - shown.y) > 0.012)) dirty = true;   // a hand is never quite still: that alone is no reason to draw
         // The beer is a damped pendulum: it swings when the phone moves and settles level
         if (!still) { slosh.v += (-(tilt.x - nx) * 26 - slosh.x * 90) * dt; slosh.v *= Math.pow(0.12, dt); slosh.x = Math.max(-0.22, Math.min(0.22, slosh.x + slosh.v * dt)); }
         tilt.x = nx; tilt.y = ny;
@@ -660,7 +666,7 @@
           else { offB = (1 - settle((t - 0.2) / 1)) * 0.7; offG = (1 - settle((t - 0.42) / 1)) * 0.7; dirty = true; }
         }
         if (dirty && !busy(now)) { draw(offB, offG); drewLast = true; }
-      } else drewLast = false;
+      } else { drewLast = false; forget(); }
       root.requestAnimationFrame(loop);
     }
 

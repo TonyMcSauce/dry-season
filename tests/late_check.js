@@ -50,6 +50,8 @@ async function lateClosed(page) {
   await page.waitForFunction(() => !document.getElementById('late').open, null, { timeout: 15000 });
   await page.waitForTimeout(150);
 }
+/** Answer the app's own question: it ignores the second tap of a double tap, so wait as a person would. */
+async function answer(page, sel) { await page.waitForTimeout(500); await page.click(sel); await page.waitForTimeout(450); }
 const EMPTY = { profile: PROFILE, session: { v: 5, rounds: [], fed: false, driveAt: null, water: null }, history: [], favs: [{ id: 'hein', ml: 330 }, { id: 'hsil', ml: 330 }] };
 
 /** Open the dial sheet and set a round: a From chip plus 15 minute nudges, an Until chip, and Heinekens. */
@@ -165,7 +167,7 @@ const checks = [
     await page.locator('#rounds li .rc-open').first().click();
     await page.waitForTimeout(300);
     await page.click('#lateRemove');
-    await page.click('#cbYes');
+    await answer(page, '#cbYes');
     await lateClosed(page);
     assert.equal(await page.locator('#rounds li').count(), 0);
     assert.equal((await text(page, '#clearTime')).trim(), 'Clear');
@@ -248,7 +250,7 @@ const checks = [
     assert.equal(await page.locator('#hero.empty').count(), 0);
     await page.locator('#rounds li .rc-open').first().click();
     await page.click('#lateRemove');
-    await page.click('#cbYes');
+    await answer(page, '#cbYes');
     await page.waitForFunction(() => document.querySelector('#scene3d').dataset.state === 'empty', null, { timeout: 15000 });
     assert.deepEqual(errors, []);
     await page.close();
@@ -579,8 +581,8 @@ const checks = [
     assert.deepEqual(await stashRows(page), ['Heineken Silver:4', 'Corona Extra:2'], 'most recently added first');
     assert.match(await text(page, '#stashTotal'), /6 on hand/);
     const btns = page.locator('#anotherBtns button');
-    assert.match(await btns.nth(0).textContent(), /^Open Silver · 4$/);
-    assert.match(await btns.nth(1).textContent(), /^Open Corona · 2$/);
+    assert.match(await btns.nth(0).textContent(), /^Open Silver 4$/);
+    assert.match(await btns.nth(1).textContent(), /^Open Corona 2$/);
     await btns.nth(0).click(); await page.waitForTimeout(250);
     assert.deepEqual(await stashRows(page), ['Heineken Silver:3', 'Corona Extra:2']);
     assert.match(await text(page, '#rounds li'), /Heineken Silver/);
@@ -766,11 +768,11 @@ const checks = [
       rounds: [{ id: 'a', start: local(21, 30), end: null, lastAt: local(21, 50), drinks: [hein(1)], late: false }] } });
     const { page, errors } = await open(browser, url, saved);
     const first = page.locator('#anotherBtns button').first();
-    assert.match(await first.textContent(), /Open Heineken · 5 left/);
+    assert.match(await first.textContent(), /Open Heineken 5 left/);
     await first.click(); await page.waitForTimeout(200);
-    assert.match(await first.textContent(), /Open Heineken · 4 left/);
+    assert.match(await first.textContent(), /Open Heineken 4 left/);
     await page.click('#toastUndo'); await page.waitForTimeout(200);
-    assert.match(await first.textContent(), /Open Heineken · 5 left/, 'Undo puts it back in the stash');
+    assert.match(await first.textContent(), /Open Heineken 5 left/, 'Undo puts it back in the stash');
     assert.deepEqual(errors, []);
     await page.close();
   }]
@@ -955,21 +957,21 @@ const checks = [
     assert.match(await text(page, '#cbText'), /alcohol on board until about \d\d:\d\d/, 'says so when the body is not clear yet');
     await page.waitForTimeout(600);                    // the sheet slides up
     for (const b of ['#cbYes', '#cbAlt', '#cbNo']) { const r = await page.locator(b).boundingBox(); assert.ok(r.height >= 44 && r.y + r.height <= 844 && r.x >= 0 && r.x + r.width <= 390, b + ' is in reach'); }
-    await page.click('#cbNo');
+    await answer(page, '#cbNo');
     assert.equal(await isOpen(), false);
     assert.equal((await page.evaluate(() => document.querySelectorAll('#rounds li').length)), 1, 'keeping it changes nothing');
-    await page.click('#newNight'); await page.keyboard.press('Escape');
+    await page.click('#newNight'); await page.keyboard.press('Escape'); await page.waitForTimeout(450);
     assert.equal(await isOpen(), false);
-    await page.click('#newNight'); await page.click('#cbYes');
+    await page.click('#newNight'); await answer(page, '#cbYes');
     assert.deepEqual(await stored(), [0, 1], 'saved, then a fresh tab');
     await page.click('#toastUndo');
     assert.deepEqual(await stored(), [1, 0], 'Undo puts back the tab and History');
-    await page.click('#newNight'); await page.click('#cbAlt');
+    await page.click('#newNight'); await answer(page, '#cbAlt');
     assert.deepEqual(await stored(), [0, 0], 'started without saving');
     await page.click('#toastUndo');
     await page.click('#saveNight'); await page.click('#newNight');
     assert.equal(await page.locator('#cbAlt').isVisible(), false, 'already saved, so no need to ask about saving');
-    await page.click('#cbYes');
+    await answer(page, '#cbYes');
     assert.deepEqual(await stored(), [0, 1], 'and never saved twice');
     assert.equal(alerts, 0, 'no browser alert boxes');
     assert.deepEqual(errors, []);
@@ -1010,6 +1012,124 @@ const checks = [
     await page.click('#ovSame'); await lateClosed(page);
     assert.deepEqual(await stored(), [2, 0]);
     assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['a double tap on Start a new night never answers the question or costs the Undo', async (browser, url) => {
+    const saved = JSON.parse(JSON.stringify(EMPTY));
+    saved.session.rounds = [{ id: 'a', start: local(18), end: local(20), drinks: [hein(5)], late: false }];
+    const { page, errors } = await open(browser, url, saved);
+    const count = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('dryseason.v1')); return [s.session.rounds.length, s.history.length]; });
+    const tapTwice = (id) => page.evaluate(async (i) => { const b = document.getElementById(i); b.click(); await new Promise((r) => setTimeout(r, 200)); (document.querySelector('dialog[open] #cbAlt') || document.getElementById('newNight')).click(); }, id);
+    await tapTwice('newNight');
+    assert.equal(await page.evaluate(() => document.getElementById('confirmBox').open), true);
+    assert.deepEqual(await count(), [1, 0]);
+    await page.waitForTimeout(500);
+    await tapTwice('cbAlt');
+    assert.deepEqual(await count(), [0, 0]);
+    await page.waitForTimeout(500); await page.evaluate(() => document.getElementById('newNight').click());
+    await page.click('#toastUndo');
+    assert.deepEqual(await count(), [1, 0], 'Undo still brings it back');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['Undo keeps what you changed since, and covers a removed drink, Finished drinking and favourites', async (browser, url) => {
+    const saved = JSON.parse(JSON.stringify(EMPTY));
+    saved.session.rounds = [{ id: 'a', start: local(20), end: local(21), drinks: [hein(2)], late: false }, { id: 'b', start: local(21, 30), end: null, lastAt: local(22), drinks: [hein(1)], late: false }];
+    const { page, errors } = await open(browser, url, saved);
+    const st = () => page.evaluate(() => JSON.parse(localStorage.getItem('dryseason.v1')));
+    await page.click('#tabList .more');
+    await page.evaluate(() => document.getElementById('fed').click());
+    await page.click('#toastUndo');
+    assert.deepEqual([(await st()).session.rounds[1].drinks[0].qty, (await st()).session.fed], [1, true]);
+    await page.click('#tabList .rm'); assert.equal((await st()).session.rounds.length, 1);
+    await page.click('#toastUndo'); assert.equal((await st()).session.rounds.length, 2);
+    await page.getByRole('button', { name: 'Finished drinking' }).click(); assert.ok((await st()).session.rounds[1].end);
+    await page.click('#toastUndo'); assert.equal((await st()).session.rounds[1].end, null);
+    await page.click('[data-go=you]');
+    await page.click('#favList .st-rm'); assert.equal((await st()).favs.length, 1);
+    await page.click('#toastUndo'); assert.equal((await st()).favs.length, 2);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['nothing is ignored in silence: a wrong weight, a wrong limit, a full phone, and Log one with no round going', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    await page.click('[data-go=you]');
+    await page.locator('#favList .st-log').first().click();
+    assert.equal(await page.locator('#pickCfg').isVisible(), true, 'asks when it started');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('settings').showModal());
+    await page.fill('#kg', '300'); await page.locator('#kg').blur();
+    assert.match(await text(page, '#toast'), /between 35 and 250 kg/); assert.equal(await page.inputValue('#kg'), '75');
+    await page.fill('#limit', '0.5'); await page.locator('#limit').blur();
+    assert.match(await text(page, '#toast'), /between 0 and 0\.2%/); assert.equal(await page.inputValue('#limit'), '0.05');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await page.locator('#favList .st-rm').first().click();
+    assert.match(await text(page, '#toast'), /Not saved\. This phone's storage is full/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['two tabs share one night: drinks logged in one are never lost to the other', async (browser, url) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const a = await ctx.newPage(); await a.route('**/three.min.js', (r) => r.abort());
+    await a.goto(url);
+    await a.evaluate((s) => { localStorage.setItem('dryseason.v1', JSON.stringify(s)); localStorage.setItem('dryseason.app', JSON.stringify({ seenVersion: self.DRY_VERSION })); },
+      Object.assign({}, EMPTY, { session: { v: 5, fed: false, driveAt: null, water: null, rounds: [{ id: 'a', start: Date.now() - 3600000, end: null, lastAt: Date.now() - 60000, drinks: [hein(1)], late: false }] } }));
+    await a.reload();
+    const b = await ctx.newPage(); await b.route('**/three.min.js', (r) => r.abort());
+    await b.goto(url); await b.waitForTimeout(300);
+    for (let i = 0; i < 3; i++) await b.click('#tabList .more');
+    await a.waitForTimeout(300);
+    await a.click('#tabList .more');
+    assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem('dryseason.v1')).session.rounds[0].drinks[0].qty), 5);
+    await ctx.close();
+  }],
+  ['a small accidental zoom eases back, a real one stays', async (browser, url) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage(); await page.route('**/three.min.js', (r) => r.abort());
+    await page.goto(url); await page.waitForTimeout(500);
+    const cdp = await ctx.newCDPSession(page), scale = () => page.evaluate(() => visualViewport.scale);
+    const usual = await page.getAttribute('meta[name=viewport]', 'content');
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.08 });
+    await page.waitForTimeout(1200);
+    assert.ok(await scale() < 1.01, 'back to normal, was ' + await scale());
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.8 });
+    await page.waitForTimeout(1200);
+    assert.ok(await scale() > 1.7, 'kept at ' + await scale());
+    assert.equal(await page.getAttribute('meta[name=viewport]', 'content'), usual, 'zooming stays allowed');
+    await ctx.close();
+  }],
+  ['the 3D scene keeps its quality through a sheet, a scroll and another tab', async (browser, url) => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    // A capable phone, without its work: drawing does nothing and the chip reports another name
+    await page.addInitScript(() => {
+      const P = WebGL2RenderingContext.prototype, get = P.getParameter;
+      P.getParameter = function (n) { return n === 37446 || n === this.RENDERER ? 'Test GPU' : get.call(this, n); };
+      ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced'].forEach((k) => { P[k] = () => {}; });
+      const sync = P.getSyncParameter;
+      P.getSyncParameter = function (f, n) { return n === this.SYNC_STATUS ? this.SIGNALED : sync.call(this, f, n); };
+      // Its own steady clock, 16 ms a picture, so a slow computer running this test never looks like a slow phone
+      let t = 0, id = 0, due = new Map();
+      performance.now = () => t;
+      window.requestAnimationFrame = (f) => { due.set(++id, f); return id; };
+      window.cancelAnimationFrame = (i) => due.delete(i);
+      setInterval(() => { t += 16; const run = due; due = new Map(); run.forEach((f) => f(t)); }, 16);
+      window.__ticks = () => t;
+    });
+    await page.addInitScript(() => { let S; Object.defineProperty(self, 'DryScene', { configurable: true, get: () => S, set: (v) => { const c = v.create; v.create = (...a) => (self.__scene = c(...a)); S = v; } }); });
+    await page.goto(url);
+    await page.evaluate(() => localStorage.setItem('dryseason.app', JSON.stringify({ seenVersion: self.DRY_VERSION, toured: true })));
+    await page.reload(); await page.waitForFunction(() => self.__scene, null, { polling: 100 });
+    const tier = () => page.evaluate(() => self.__scene.tier);
+    const frames = async (n) => { const to = await page.evaluate((k) => self.__ticks() + k * 16, n); await page.waitForFunction((x) => self.__ticks() >= x, to, { polling: 50 }); };
+    await frames(60);
+    const t0 = await tier(); assert.ok(t0 > 0, 'starts above the simplest version');
+    await page.evaluate(() => document.getElementById('settings').showModal()); await frames(60);
+    await page.evaluate(() => document.getElementById('settings').close()); await frames(40);
+    assert.equal(await tier(), t0, 'after a sheet');
+    const go = (t) => page.evaluate((x) => document.querySelector('[data-go=' + x + ']').click(), t);
+    await go('plan'); await frames(60); await go('tonight'); await frames(40);
+    assert.equal(await tier(), t0, 'after another tab');
     await page.close();
   }]
 ];

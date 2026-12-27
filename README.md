@@ -16,6 +16,8 @@ A small, good looking web app that estimates when your body will be clear of alc
 
 **7.0.2:** three fixes for estimates that could read clear too early: a late round merged into a live one, one night logged as several rounds, and a drink with no strength filled in.
 
+**7.0.3:** eighteen fixes. Undo covers more and keeps what you changed since, two open tabs share one night, a save that fails says so, the 3D scene keeps its quality, every button is easier to hit, and small phones and Light read better.
+
 ## New in 6.1: safer estimates
 
 * **6.1.10: a low level.** When you are heading for less than 0.02%, the status says *Low level: alcohol on board* instead of *impaired*. One beer no longer sounds alarming. It still never says *Clear* until you are at 0.000%.

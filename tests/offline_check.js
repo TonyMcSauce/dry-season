@@ -6,7 +6,8 @@
  * 1. Serves a copy of the site on localhost, opens it, logs a drink, so the service worker saves everything.
  * 2. Stops the server completely, goes offline, reloads, and confirms the app, fonts, tabs, the saved
  *    drink and the drink picker still work, and the Offline badge shows.
- * 3. Starts the server again with a bumped version, taps Check for updates, and confirms the update card
+ * 3. Starts the server again with a bumped version, first with a file missing (the failure is named, Try again
+ *    works), then whole, and confirms the update card
  *    appears and Update now reloads into the new version with the drink still saved.
  */
 const { chromium } = require('playwright');
@@ -95,12 +96,25 @@ const freePort = () => new Promise((r) => { const s = http.createServer().listen
     const vfile = path.join(site, 'version.js');
     const next = version.replace(/(\d+)$/, (n) => String(+n + 1));
     fs.writeFileSync(vfile, fs.readFileSync(vfile, 'utf8').replace(version, next));
+    // First a download that breaks halfway (one file missing): it says so and offers another try, never a dead spinner.
+    const css = path.join(site, 'app.css');
+    fs.renameSync(css, css + '.away');
     srv = await serve(site, port);
     await ctx.setOffline(false);
     await page.waitForFunction(() => navigator.onLine);
-    // Coming back online checks for an update by itself, and the card then covers the tab bar until it is answered.
+    await page.click('[data-go=tonight]'); await page.click('#settingsBtn'); await page.click('#checkNow');
+    await page.waitForFunction(() => document.getElementById('updState').textContent === "Download didn't finish", null, { timeout: 15000 });
+    assert.equal(await page.textContent('#checkNow'), 'Try again');
+    ok('a download that breaks says so and offers Try again');
+    fs.renameSync(css + '.away', css);
+    await page.click('#checkNow');
+    await page.waitForFunction(() => document.getElementById('checkNow').textContent === 'Update now', null, { timeout: 20000 });
+    assert.equal(await page.evaluate(() => document.getElementById('settings').open), true, 'Settings stays open');
+    ok('trying again works, and the answer shows in Settings without closing it');
+    await page.reload();
+    // An update already waiting shows its card at the next opening, and the card covers the tab bar until it is answered.
     const auto = await page.waitForSelector('#coaster.show', { timeout: 8000 }).catch(() => null);
-    if (!auto) { await page.click('[data-go=tonight]'); await page.click('#settingsBtn'); await page.click('#checkNow'); await page.waitForSelector('#coaster.show', { timeout: 20000 }); }
+    assert.ok(auto, 'the update card shows by itself');
     ok('update card appears when a new version is published (' + next + ')');
     await page.click('#updNow');
     await page.waitForFunction((v) => document.getElementById('appVersion').textContent.includes(v), next, { timeout: 30000 });
