@@ -368,6 +368,7 @@
       if (snap) { renderShared(); if (v === 'expanded') renderExpanded(); }
       if (mug && v === 'expanded' && (from === 'compact' || from === 'alert' || from === 'gone')) mug.swivel();
       document.documentElement.classList.toggle('island-hang', geo.mode === 'hang' && v !== 'gone');
+      document.documentElement.classList.toggle('island-float', geo.mode === 'floating' && v !== 'gone');
       if (from === 'gone' && v !== 'gone') {
         // Grow out of a small circle, never from a thin line. On island iPhones a drop
         // falls from the real island first and becomes the pill.
@@ -695,7 +696,7 @@
       },
       setEnabled(v) {
         enabled = v;
-        if (!v) document.documentElement.classList.remove('island-hang');
+        if (!v) document.documentElement.classList.remove('island-hang', 'island-float');
         if (!v) { clearTimeout(alertTimer); alertQ = []; show('gone'); } else if (snap) show(restingView());
       },
       get view() { return view; },

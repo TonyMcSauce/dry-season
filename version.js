@@ -3,9 +3,15 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '7.0.2';
+self.DRY_VERSION = '7.0.3';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '7.0.3', items: [
+    'The night scene stays sharp and moving after you open a sheet or change tabs.',
+    'Undo is there for removing a drink from a round, Finished drinking and favourites, and it keeps anything else you changed since.',
+    'If a weight, a limit or a save doesn\'t go through, the app now says so. A small accidental zoom eases back by itself.',
+    'Bigger buttons, clearer text in Light, and a tidier fit on small phones.'
+  ] },
   { v: '7.0.2', items: [
     'Important fix: earlier drinks merged into a round that was still going could make the next night look clear far too early. That round now ends by itself, as it should.',
     'Last night logged as two or more rounds is now worked out as one night, so alcohol that is still on board always counts.',

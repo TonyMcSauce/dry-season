@@ -84,14 +84,14 @@ async function fromCache(req, opts) {
 
 async function networkFirst(req) {
   const cache = await caches.open(CACHE);
+  const net = fetch(req);
   try {
-    const res = await withTimeout(fetch(req), NETWORK_TIMEOUT);
+    const res = await withTimeout(net, NETWORK_TIMEOUT);
     if (res && res.ok) cache.put(req, res.clone());
     return res;
   } catch (e) {
     const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
-    throw e;
+    return hit || net;                                // nothing saved to show: a slow answer beats none
   }
 }
 

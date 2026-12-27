@@ -579,3 +579,35 @@ test('a new night you chose to start counts from zero for the drinks you have no
   assert.equal(r.state.session.rounds.length, 1);
   assert.equal(r.state.history.length, 1);
 });
+
+// 7.0.3
+test('the 15 minute buttons keep rounds that overlap on purpose where they are', () => {
+  const s = full(night({ id: 'a', start: local(18), end: local(22), drinks: [hein(4)] }, { id: 'b', start: local(19), end: local(20), drinks: [hein(1)] }));
+  const get = (st, id) => st.session.rounds.find((r) => r.id === id);
+  const b = get(N.nudgeRound(s, 'b', 'start', -15 * 60000, local(23)), 'b');
+  assert.deepEqual([b.start, b.end], [local(18, 45), local(20)]);
+  assert.equal(get(N.nudgeRound(s, 'a', 'end', 15 * 60000, local(23)), 'a').end, local(22, 15));
+});
+
+test('a saved night whose start was moved is updated in History, not listed twice', () => {
+  const now = local(23), s = full(night({ id: 'a', start: local(18), end: local(20), drinks: [hein(3)] }));
+  const h = N.saveToHistory([], N.summarize(s.session, P, now));
+  const moved = N.nudgeRound(s, 'a', 'start', -15 * 60000, now), entry = N.summarize(moved.session, P, now);
+  assert.equal(N.isSaved(h, N.summarize(s.session, P, now)), true);
+  assert.equal(N.isSaved(h, entry), false, 'edited since, so it can be saved again');
+  const h2 = N.saveToHistory(h, entry);
+  assert.equal(h2.length, 1);
+  assert.equal(h2[0].start, local(17, 45));
+  assert.equal(N.isSaved(JSON.parse(JSON.stringify(h2)), entry), true, 'also after a reload');
+});
+
+test('the first drink of a new night keeps a drive still to come, and a meal ticked since the old night cleared', () => {
+  const old = Object.assign(night({ id: 'a', start: local(12), end: local(13), drinks: [hein(1)] }), { driveAt: local(7, 0, 24), fed: true, fedAt: local(19) });
+  const r = N.addLiveDrink(full(old), hein(1), local(20), { startAt: local(20) });
+  assert.equal(r.outcome.action, 'fresh');
+  assert.equal(r.state.session.driveAt, local(7, 0, 24));
+  assert.equal(r.state.session.fed, true);
+  const past = Object.assign({}, old, { driveAt: local(15), fedAt: local(12) });
+  const p = N.addLiveDrink(full(past), hein(1), local(20), { startAt: local(20) }).state.session;
+  assert.equal(p.driveAt, null); assert.equal(p.fed, false);
+});

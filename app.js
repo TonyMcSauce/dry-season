@@ -56,7 +56,29 @@
     } catch (e) {}
     return d;
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  // What this copy of the app last read or wrote, to notice when another tab has saved since.
+  let lastRaw = null, saveProblem = null;
+  try { lastRaw = localStorage.getItem(KEY); } catch (e) {}
+  function save() {
+    const raw = JSON.stringify(state);
+    try { localStorage.setItem(KEY, raw); lastRaw = raw; saveProblem = null; return true; }
+    catch (e) {
+      saveProblem = (e && e.name === 'QuotaExceededError' ? "Not saved. This phone's storage is full" : "Not saved. This browser isn't letting the app keep anything")
+        + ', so this will be gone when the app closes.';
+      setTimeout(() => { if (saveProblem) toast(''); }, 0);   // say so even when the change itself had nothing to say
+      return false;
+    }
+  }
+  /** Pick up what another tab or window has saved, so an old copy never writes over newer drinks. */
+  function catchUpWithOthers() {
+    let raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) {}
+    if (!raw || raw === lastRaw) return false;
+    lastRaw = raw;
+    state = N.settle(load(), Date.now());
+    return true;
+  }
+  window.addEventListener('storage', (e) => { if (e.key === KEY && catchUpWithOthers()) renderAll(); });
 
   let state = N.settle(load(), Date.now());
   if (historyRechecked) save();
@@ -373,8 +395,7 @@
         rm.addEventListener('click', () => {
           const drinks = r.drinks.filter((_, j) => j !== i);
           nightNote = null;
-          state = drinks.length ? N.editRound(state, r.id, { drinks }) : N.removeRound(state, r.id);
-          save(); renderAll(); toast('Removed from the tab');
+          withUndo(() => { state = drinks.length ? N.editRound(state, r.id, { drinks }) : N.removeRound(state, r.id); }, 'Removed from the tab');
         });
         list.appendChild(li);
       });
@@ -407,7 +428,7 @@
       const acts = document.createElement('div'); acts.className = 'rc-actions' + (r.end == null ? ' wide' : '');
       if (r.end == null) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'btn-mini'; b.textContent = 'Finished drinking';
-        b.addEventListener('click', () => { nightNote = null; state = N.finishLive(state, Date.now()); save(); renderAll(); });
+        b.addEventListener('click', () => { nightNote = null; withUndo(() => { state = N.finishLive(state, Date.now()); }, 'Finished at ' + fmtTime(Date.now())); });
         acts.appendChild(b);
       }
       li.appendChild(acts);
@@ -494,9 +515,14 @@
     el.scrollIntoView({ block: 'center', behavior: 'auto' });
     requestAnimationFrame(() => {
       const r = el.getBoundingClientRect(), pad = 8, ring = $('#tourRing');
-      const top = Math.max(4, r.top - pad), h = Math.min(window.innerHeight - 8, r.height + pad * 2);
-      Object.assign(ring.style, { left: (r.left - pad) + 'px', top: top + 'px', width: (r.width + pad * 2) + 'px', height: h + 'px' });
-      $('#tourCard').classList.toggle('top', r.top + r.height / 2 > window.innerHeight * 0.55);
+      const W = document.documentElement.clientWidth, H = window.innerHeight, card = $('#tourCard');
+      // The card goes to the far end, and the thing it points at moves clear of it
+      const below = r.top + r.height / 2 > H * 0.55, ch = card.offsetHeight + 32;
+      card.classList.toggle('top', below);
+      const want = below ? Math.max(ch, r.top) : Math.min(r.top, Math.max(pad + 6, H - ch - r.height - pad));
+      if (Math.abs(want - r.top) > 1) window.scrollBy(0, r.top - want);
+      const q = el.getBoundingClientRect(), x = Math.max(6, q.left - pad), y = Math.max(6, q.top - pad);
+      Object.assign(ring.style, { left: x + 'px', top: y + 'px', width: (Math.min(W - 6, q.right + pad) - x) + 'px', height: (Math.min(H - 6, q.bottom + pad) - y) + 'px' });
     });
   }
   function startTour() {
@@ -546,6 +572,12 @@
       lc.appendChild(c);
     });
   }
+  /** A number out of range is never quietly ignored: say so when the box is left, and show the one still in use. */
+  function checkNumber(id, ok, msg, current) {
+    $(id).addEventListener('change', (e) => { if (!ok(parseFloat(e.target.value))) { e.target.value = current(); toast(msg()); } });
+  }
+  checkNumber('#kg', (v) => v >= 35 && v <= 250, () => 'Weight needs to be between 35 and 250 kg. Still using ' + state.profile.kg + ' kg.', () => state.profile.kg);
+  checkNumber('#limit', (v) => v >= 0 && v <= 0.2, () => 'The limit needs to be between 0 and 0.2%. Still using ' + fmtLimit(state.profile.limit) + '.', () => state.profile.limit);
   $('#kg').addEventListener('input', (e) => { const v = parseFloat(e.target.value); if (v >= 35 && v <= 250) { state.profile.kg = v; save(); renderLive(); } });
   document.querySelectorAll('[data-sex]').forEach((b) => b.addEventListener('click', () => { state.profile.sex = b.dataset.sex; save(); renderBody(); renderLive(); }));
   $('#beta').addEventListener('input', (e) => { state.profile.beta = parseFloat(e.target.value); save(); renderBody(); renderLive(); });
@@ -553,7 +585,7 @@
     const v = parseFloat(e.target.value);
     if (v >= 0 && v <= 0.2) { state.profile.limit = v; save(); renderBody(); buildScale(); renderLive(); }
   });
-  $('#fed').addEventListener('change', (e) => { state.session.fed = e.target.checked; save(); renderLive(); });
+  $('#fed').addEventListener('change', (e) => { state.session.fed = e.target.checked; state.session.fedAt = Date.now(); save(); renderLive(); });
 
   // History
   function renderHistory() {
@@ -563,7 +595,7 @@
     // belongs to Past nights, so the card goes away. One that has cleared but was never saved asks to be saved.
     const nowMs = Date.now(), cur = N.summarize(state.session, state.profile, nowMs);
     const live = !!N.liveRound(state.session), cleared = cur.G > 0 && known(cur.clear) && cur.clear <= nowMs;
-    const saved = h.some((n) => n.start === cur.start && Math.abs(n.G - cur.G) < 0.05);
+    const saved = N.isSaved(h, cur);
     $('#histNow').hidden = !cur.G || (cleared && saved);
     if (cur.G) {
       const drinks = cur.count + (cur.count === 1 ? ' drink' : ' drinks');
@@ -597,7 +629,7 @@
       }
       const li = document.createElement('li');
       // n.clear is null for a night the model could not follow to the end (saved from Infinity).
-      const { h: hh, m: mm } = dur(n.clear - n.start), span = known(n.clear) ? fmtTime(n.start) + ' to ' + fmtTime(n.clear) + ', ' + hh + ' h ' + pad(mm) + ' m' : 'From ' + fmtTime(n.start) + ', clear time not known';
+      const { h: hh, m: mm } = dur(n.clear - n.start), span = known(n.clear) ? fmtTime(n.start) + ' to ' + fmtTime(n.clear) + ', ' + hh + '\u00a0h\u00a0' + pad(mm) + '\u00a0m' : 'From ' + fmtTime(n.start) + ', clear time not known';
       const wrap = document.createElement('button'); wrap.type = 'button'; wrap.className = 'h-open';
       wrap.innerHTML = '<span class="h-tile"><b></b><i></i></span><span class="h-main"><span class="h-date"></span><span class="h-meta"></span></span><span class="h-peak"><b></b><i></i></span>';
       wrap.querySelector('.h-tile b').textContent = String(d.getDate());
@@ -677,9 +709,9 @@
       const now = Date.now(), entry = saveIt ? N.summarize(state.session, state.profile, now) : null;
       state = Object.assign({}, state, { session: newSession(), history: entry ? N.saveToHistory(state.history, entry) : state.history });
     }, saveIt ? 'Night saved. Fresh tab, fresh night' : 'Fresh tab, fresh night');
-    if (!state.session.rounds.length) { fresh(false); return; }
+    if (!state.session.rounds.length) { if (!undoFn) fresh(false); return; }   // an Undo on screen is worth more than a second empty tab
     const now = Date.now(), e = N.summarize(state.session, state.profile, now);
-    const kept = !e.G || state.history.some((h) => h.start === e.start && h.count === e.count && Math.abs(h.G - e.G) < 0.01);
+    const kept = !e.G || N.isSaved(state.history, e);
     const onBoard = e.G > 0 && !(known(e.clear) && now >= e.clear);
     askSheet({
       land: { p: 1, sunX: 0.5, trees: [['baobab', 0.85, 78, 8], ['acacia', 0.16, 40, 5]], seed: 5 },
@@ -697,7 +729,7 @@
 
   // Questions in the app's own voice, in place of the phone's grey alert box
   const askDlg = $('#confirmBox');
-  let asked = null;
+  let asked = null, askedAt = 0, answeredAt = 0;
   const drinkCount = (n) => n + (n === 1 ? ' drink' : ' drinks');
   /** o: { land, title, fact, text, care, yes, onYes, alt, onAlt, no }. Closing it any other way means no. */
   function askSheet(o) {
@@ -705,15 +737,17 @@
     $('#cbTitle').textContent = o.title; $('#cbFact').textContent = o.fact || ''; $('#cbText').textContent = o.text;
     $('#cbText').classList.toggle('care', !!o.care);
     $('#cbYes').textContent = o.yes; $('#cbAlt').textContent = o.alt || ''; $('#cbAlt').hidden = !o.alt; $('#cbNo').textContent = o.no;
-    askDlg.showModal(); askDlg.scrollTop = 0;
+    askDlg.showModal(); askDlg.scrollTop = 0; askedAt = performance.now();
     if (window.DryLand) DryLand.panorama($('#cbLand'), o.land);
   }
-  const answer = (key) => () => { const o = asked; askDlg.close(); if (o && o[key]) o[key](); };
+  // The second tap of a double tap never answers the question, and never presses what was underneath it.
+  const answer = (key) => () => { if (performance.now() - askedAt < 450) return; const o = asked; askDlg.close(); if (o && o[key]) o[key](); };
   $('#cbYes').addEventListener('click', answer('onYes'));
   $('#cbAlt').addEventListener('click', answer('onAlt'));
-  $('#cbNo').addEventListener('click', () => askDlg.close());
-  askDlg.addEventListener('click', (e) => { if (e.target === askDlg) askDlg.close(); });
-  askDlg.addEventListener('close', () => { asked = null; });
+  $('#cbNo').addEventListener('click', answer(''));
+  document.addEventListener('click', (e) => { if (performance.now() - answeredAt < 400 && !e.target.closest('dialog, .toast')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  askDlg.addEventListener('click', (e) => { if (e.target === askDlg && performance.now() - askedAt > 450) askDlg.close(); });
+  askDlg.addEventListener('close', () => { asked = null; answeredAt = performance.now(); });
 
   // Share
   $('#shareBtn').addEventListener('click', async () => {
@@ -797,7 +831,7 @@
   }
   function setFav(id, ml, on) {
     const favs = (state.favs || []).filter((f) => !(f.id === id && f.ml === ml));
-    state.favs = on ? favs.concat([{ id, ml }]) : favs;
+    state = Object.assign({}, state, { favs: on ? favs.concat([{ id, ml }]) : favs });
     save();
     renderFavs();
   }
@@ -813,10 +847,14 @@
       li.querySelector('.st-meta').textContent = it.ml + ' ml' + (it.serve ? ' ' + it.serve : '') + ', ' + it.abv + '%';
       const log = li.querySelector('.st-log'); log.textContent = 'Log one';
       log.setAttribute('aria-label', 'Log one ' + it.name + ', ' + it.ml + ' ml');
-      log.addEventListener('click', () => { pickFor = 'tab'; quickPick(it); });
+      log.addEventListener('click', () => {
+        pickFor = 'tab';
+        if (!needsStart()) { quickPick(it); return; }
+        buildList(); sheet.showModal(); choose(it);        // a new round first asks when it started
+      });
       const rm = li.querySelector('.st-rm');
       rm.setAttribute('aria-label', 'Remove ' + it.name + ' ' + it.ml + ' ml from favourites');
-      rm.addEventListener('click', () => { setFav(it.id, it.ml, false); toast(it.name + ' ' + it.ml + ' ml removed from favourites'); });
+      rm.addEventListener('click', () => withUndo(() => setFav(it.id, it.ml, false), it.name + ' ' + it.ml + ' ml removed from favourites'));
       ul.appendChild(li);
     });
   }
@@ -1035,7 +1073,7 @@
     const recent = N.recentDrinks(state.session, 2);
     const items = [];
     if (rows.length) {
-      rows.slice(0, 2).forEach((row) => items.push({ label: 'Open ' + shortName(row.drink.name, 24) + ' · ' + row.left + (rows.length > 1 ? '' : ' left'), aria: 'Open the next ' + row.drink.name + ' from your stash, ' + row.left + ' left', go: () => openNext(row.id) }));
+      rows.slice(0, 2).forEach((row) => items.push({ label: 'Open ' + shortName(row.drink.name, 24), left: row.left + (rows.length > 1 ? '' : ' left'), aria: 'Open the next ' + row.drink.name + ' from your stash, ' + row.left + ' left', go: () => openNext(row.id) }));
       if (rows.length < 2) {
         const other = recent.find((d) => N.keyOf(Object.assign({ qty: 1 }, d)) !== N.keyOf(Object.assign({ qty: 1 }, rows[0].drink)));
         if (other) items.push({ label: '+ ' + shortName(other.name, 24), aria: 'Add another ' + other.name, go: () => quickAdd(other) });
@@ -1051,7 +1089,9 @@
     items.forEach((it, i) => {
       const b = document.createElement('button'); b.type = 'button';
       if (i > 0) b.className = 'second';
-      b.textContent = it.label; b.setAttribute('aria-label', it.aria);
+      b.textContent = it.label;
+      if (it.left) { const n = document.createElement('span'); n.className = 'a-left'; n.textContent = it.left; b.append(' ', n); }
+      b.setAttribute('aria-label', it.aria);
       b.addEventListener('click', it.go);
       btns.appendChild(b);
     });
@@ -1138,7 +1178,7 @@
     const rows = N.stashOf(state).slice().reverse(), ul = $('#planStashList');
     ul.innerHTML = '';
     $('#planStashEmpty').hidden = rows.length > 0;
-    $('#planStashTotal').textContent = rows.length ? '· ' + N.stashCount(state) + ' drinks' : '';
+    $('#planStashTotal').textContent = rows.length ? '· ' + drinkCount(N.stashCount(state)) : '';
     rows.forEach((row) => {
       const li = document.createElement('li');
       li.innerHTML = '<span class="ps-n"></span><span class="ps-name"></span>';
@@ -1157,7 +1197,7 @@
 
   // Catch up: one question when you come back after a while
   const cu = $('#catchup');
-  let cuN = 1;
+  let cuN = 1, cuDone = false;
   function cuMax() { const src = N.catchUpSource(state); return src ? src.max : 24; }
   function renderCu() {
     $('#cuN').textContent = cuN;
@@ -1174,7 +1214,7 @@
     const last = Math.max(state.session.loggedAt || 0, (N.liveRound(state.session) || {}).lastAt || 0);
     $('#cuText').textContent = (last ? 'You last logged at ' + fmtTime(last) + '. ' : '') + 'How many ' + d.name + ' have you opened since?'
       + (src.id ? ' (' + src.max + ' left in your stash)' : '');
-    cuN = 1; renderCu();
+    cuN = 1; cuDone = false; renderCu();
     cu.showModal();
   }
   $('#cuMinus').addEventListener('click', () => { cuN = Math.max(1, cuN - 1); renderCu(); });
@@ -1182,11 +1222,13 @@
   $('#cuLog').addEventListener('click', () => {
     const d = N.catchUpDrink(state);
     const r = N.catchUp(state, cuN, Date.now());
-    state = r.state; save(); cu.close(); renderAll();
+    cuDone = true; state = r.state; save(); cu.close(); renderAll();
     if (!r.outcome || !announce(r.outcome)) toast(cuN + ' × ' + (d ? d.name : 'drink') + ' added, spread since your last log');
   });
-  $('#cuNone').addEventListener('click', () => { state = N.catchUp(state, 0, Date.now()).state; save(); cu.close(); });
-  cu.addEventListener('cancel', () => { state = N.catchUp(state, 0, Date.now()).state; save(); });
+  $('#cuNone').addEventListener('click', () => cu.close());
+  cu.addEventListener('click', (e) => { if (e.target === cu) cu.close(); });
+  // Closing it any way at all means none, so the same question is not asked twice
+  cu.addEventListener('close', () => { if (!cuDone) { cuDone = true; state = N.catchUp(state, 0, Date.now()).state; save(); } });
   sheet.addEventListener('close', () => { if (!late.open) pickFor = 'tab'; });
   $('#openPicker').addEventListener('click', () => { pickFor = 'tab'; buildList(); showList(); sheet.showModal(); });
   $('#sheetClose').addEventListener('click', () => sheet.close());
@@ -1386,7 +1428,7 @@
   }
   /** Add the draft. choice answers an overlap with a round already on the tab. */
   function commitLate(choice) {
-    if (!draft.drinks.length) return;                // nothing to add yet
+    if (!draft.drinks.length || late.classList.contains('leaving')) return;   // nothing to add yet, or already added
     const now = Date.now();
     const cand = { start: draft.start, end: draft.end, drinks: draft.drinks, late: true };
     const p = N.place(state.session, state.profile, cand, now, state.history);
@@ -1506,6 +1548,8 @@
   let undoFn = null;
   /** A short message. With undo, it stays 5 seconds and offers Undo. */
   function toast(msg, undo) {
+    if (saveProblem) { msg = saveProblem; undo = null; saveProblem = null; }   // never claim a save that didn't happen
+    if (!msg) return;
     const t = $('#toast');
     $('#toastMsg').textContent = msg;
     undoFn = undo || null;
@@ -1524,15 +1568,30 @@
     if (f) f();
   });
   /** Run a one tap change with an Undo that puts everything back exactly as it was. */
+  /**
+   * o with the fields that changed between a and b put back. A field changed again since then can't be: null.
+   * Everything else stays as it is now, so a meal, a water break or a drive time set after the tap is kept.
+   */
+  function putBack(a, b, o, skip) {
+    const out = Object.assign({}, o);
+    for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) {
+      if (k === skip || a[k] === b[k]) continue;
+      if (o[k] !== b[k]) return null;
+      if (k in a) out[k] = a[k]; else delete out[k];
+    }
+    return out;
+  }
   function withUndo(change, msg) {
-    const before = state;
+    const copy = () => [Object.assign({}, state), Object.assign({}, state.session)];
+    const [before, beforeS] = copy();
     const outcome = change();
-    const after = state;
+    const [after, afterS] = copy();
     save(); renderAll();
     if (outcome && announce(outcome)) return;
     toast(msg, () => {
-      if (state !== after) { toast('Too late to undo that one'); return; }
-      state = before; save(); renderAll(); toast('Undone');
+      const top = putBack(before, after, state, 'session'), session = putBack(beforeS, afterS, state.session);
+      if (!top || !session) { toast('Too late to undo that one'); return; }
+      state = Object.assign(top, { session }); save(); renderAll(); toast('Undone');
     });
   }
 
@@ -1584,7 +1643,7 @@
     });
     $('#scaleBar').style.background = 'linear-gradient(90deg,' + parts.join(',') + ')';
     const ticks = [state.profile.limit, 0.08, 0.15, 0.30].filter((v, i, a) => v > 0 && v < SCALE_MAX && a.indexOf(v) === i);
-    $('#scaleTicks').innerHTML = ticks.map((v) => '<span style="left:' + pct(v) + '%">' + v.toFixed(2) + '</span>').join('');
+    $('#scaleTicks').innerHTML = ticks.map((v, i) => '<span' + (i && pct(v) - pct(ticks[i - 1]) < 12 ? ' class="near"' : '') + ' style="left:' + pct(v) + '%">' + v.toFixed(2) + '</span>').join('');
     $('#scaleLegend').innerHTML = legend.map((zz) => '<li><i style="background:' + zz.c + '"></i>' + zz.name + '</li>').join('');
   }
   function renderScale(bNow, sim) {
@@ -1720,7 +1779,11 @@
       set('no', 'Not clear in time', d);
     }
   }
-  $('#driveAt').addEventListener('change', (e) => { state.session.driveAt = fromLocalInput(e.target.value); save(); renderPlanner(); });
+  $('#driveAt').addEventListener('change', (e) => { 
+    const t = fromLocalInput(e.target.value);
+    if (t > Date.now() + 14 * 86400000) { toast('Pick a drive in the next two weeks'); renderPlanner(); return; }
+    state.session.driveAt = t; save(); renderPlanner();
+  });
   $('#driveClear').addEventListener('click', () => { state.session.driveAt = null; save(); renderPlanner(); });
 
   // ---------- Live Island ----------
@@ -1807,6 +1870,7 @@
   let ticks = 0;
   setInterval(() => {
     ticks++;
+    if (ticks % 15 === 0 && catchUpWithOthers()) renderAll();
     if (isLive() && ticks % 60 === 0) {
       const settled = N.settle(state, Date.now());
       if (settled !== state) { state = settled; save(); renderAll(); }
@@ -1826,13 +1890,13 @@
     island = DryIsland.create({
       onAddLast: () => {
         const L = N.lastDrink(state.session);
-        if (L) addFromIsland(L); else { buildList(); showList(); sheet.showModal(); }
+        if (L) addFromIsland(L); else { pickFor = 'tab'; buildList(); showList(); sheet.showModal(); }
       },
       onAdd: addFromIsland,
       onWater: toggleWater,
       onWaterDone: () => { const w = state.session.water; state.session.water = { until: null, count: w ? w.count : 0 }; save(); },
       onText: () => { island.celebrate('cheers'); setTimeout(() => $('#textFriend').click(), 500); },
-      onPicker: () => { buildList(); showList(); sheet.showModal(); },
+      onPicker: () => { pickFor = 'tab'; buildList(); showList(); sheet.showModal(); },
       onDanger: () => { setTab('tonight', false); $('#danger').scrollIntoView({ behavior: reduceMotionPref() ? 'auto' : 'smooth', block: 'start' }); }
     });
     island.setEnabled(state.profile.island !== false);
@@ -1843,7 +1907,7 @@
   }
   function reduceMotionPref() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
   $('#islandOn').addEventListener('change', (e) => { state.profile.island = e.target.checked; save(); if (island) island.setEnabled(e.target.checked); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderAll(); maybeCatchUp(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { catchUpWithOthers(); renderAll(); maybeCatchUp(); } });
 
 
   // ---------- Offline and updates ----------
@@ -1852,7 +1916,7 @@
   function setMeta(p) { try { localStorage.setItem(APP_KEY, JSON.stringify(Object.assign(appMeta(), p))); } catch (e) {} }
   const raceTimeout = (p, ms) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error('timeout')), ms); p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
 
-  let reg = null, checkState = 'idle', pouring = false, waitingVersion = null;
+  let reg = null, asking = false, checkState = 'idle', pouring = false, waitingVersion = null;
 
   function renderNet() { $('#net').hidden = navigator.onLine; renderAppInfo(); }
   window.addEventListener('online', () => { renderNet(); checkForUpdate(false); });
@@ -1866,17 +1930,19 @@
     let st = 'current', txt = 'Up to date';
     if (checkState === 'checking') { st = 'checking'; txt = 'Checking'; }
     else if (waiting) { st = 'found'; txt = 'Update ready'; }
+    else if (reg && reg.installing && navigator.serviceWorker.controller) { st = 'checking'; txt = 'Getting it ready'; }
+    else if (checkState === 'failed') { st = 'error'; txt = "Download didn't finish"; }
     else if (checkState === 'error') { st = 'error'; txt = "Couldn't reach it"; }
     else if (!navigator.onLine) { st = 'offline'; txt = 'Offline'; }
     else if (!reg) { st = 'offline'; txt = 'Saved copy off'; }
     const el = $('#updState'); el.dataset.state = st; el.textContent = txt;
-    $('#checkNow').textContent = waiting ? 'Update now' : 'Check for updates';
+    $('#checkNow').textContent = waiting ? 'Update now' : st === 'error' ? 'Try again' : 'Check for updates';
   }
 
   async function checkForUpdate(manual) {
     if (!reg) { if (manual) toast('Updates work once the app is on the web'); return; }
     if (!navigator.onLine) { if (manual) toast("You're offline. The saved copy works fine."); renderAppInfo(); return; }
-    checkState = 'checking'; renderAppInfo();
+    asking = !!manual; checkState = 'checking'; renderAppInfo();
     try {
       await raceTimeout(reg.update(), manual ? 8000 : 3000);
       setMeta({ checkedAt: Date.now() });
@@ -1905,7 +1971,8 @@
   async function showCoaster() {
     if (!reg || !reg.waiting || coasterDismissed || pouring) return;
     const c = $('#coaster');
-    if ($('#settings').open) $('#settings').close();
+    // Asked from Settings: the answer and its button are right there, so nothing closes under your finger
+    if ($('#settings').open) { renderAppInfo(); if (asking) toast('Your update is ready'); return; }
     waitingVersion = await askVersion(reg.waiting);
     const v = waitingVersion ? (waitingVersion.endsWith('.0') ? waitingVersion.slice(0, -2) : waitingVersion) : 'New';
     $('#stamp').textContent = v;
@@ -1939,7 +2006,7 @@
     setTimeout(() => location.reload(), 4000);
   }
   $('#updNow').addEventListener('click', applyUpdate);
-  $('#updLater').addEventListener('click', () => { coasterDismissed = true; hideCoaster(); toast("No rush. It'll be waiting in Your body."); });
+  $('#updLater').addEventListener('click', () => { coasterDismissed = true; hideCoaster(); toast("No rush. It'll be waiting in Settings, under About."); });
   $('#checkNow').addEventListener('click', () => (reg && reg.waiting) ? applyUpdate() : checkForUpdate(true));
 
   // Drain the pour after an update, then show what's new
@@ -1973,12 +2040,14 @@
     changesSince(seen).forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
     $('#news').showModal();
   }
-  $('#newsOk').addEventListener('click', () => { $('#news').close(); setTimeout(maybeCatchUp, 300); });
+  $('#newsOk').addEventListener('click', () => $('#news').close());
+  $('#news').addEventListener('close', () => setTimeout(maybeCatchUp, 300));
   $('#news').addEventListener('click', (e) => { if (e.target === $('#news')) $('#news').close(); });
 
   const wait = drainPour();
   const seen = appMeta().seenVersion;
-  if (seen !== VERSION) {
+  // A home screen shortcut goes straight to what it says; the news waits for the next normal opening
+  if (seen !== VERSION && !new URLSearchParams(location.search).get('action')) {
     if (seen || hadData) setTimeout(() => showWhatsNew(seen), wait + 150);
     setMeta({ seenVersion: VERSION });
   }
@@ -1989,7 +2058,18 @@
       r.addEventListener('updatefound', () => {
         const w = r.installing;
         if (!w) return;
+        renderAppInfo();
+        const failed = () => {
+          if (!navigator.serviceWorker.controller || checkState === 'failed') return;
+          checkState = 'failed'; renderAppInfo();
+          if (asking) toast("The update didn't finish downloading. Try again with better signal.");
+        };
+        let arrived = false;
+        const late = setTimeout(failed, 90000);
         w.addEventListener('statechange', () => {
+          if (w.state !== 'installing') clearTimeout(late);
+          if (w.state === 'installed') arrived = true;
+          if (w.state === 'redundant' && !arrived) setTimeout(failed, 0);   // one that arrived is only making way for a newer one
           if (w.state === 'installed' && navigator.serviceWorker.controller) { checkState = 'idle'; renderAppInfo(); showCoaster(); }
         });
       });
@@ -2006,6 +2086,26 @@
   }
   renderNet();
 
+
+  // A pinch you didn't mean leaves everything a touch too big, and the page then slides sideways. A small zoom like
+  // that eases back once your fingers lift. A real zoom, a quarter bigger or more, is yours to keep.
+  (function steadyZoom() {
+    const vv = window.visualViewport, meta = document.querySelector('meta[name="viewport"]');
+    if (!vv || !meta) return;
+    const usual = meta.content;
+    let fingers = 0, t = null;
+    const check = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (fingers || vv.scale <= 1.01 || vv.scale >= 1.25) return;
+        meta.content = usual + ', maximum-scale=1';
+        setTimeout(() => { meta.content = usual; }, 300);
+      }, 350);
+    };
+    const count = (e) => { fingers = e.touches.length; if (!fingers) check(); };
+    ['touchstart', 'touchend', 'touchcancel'].forEach((n) => document.addEventListener(n, count, { passive: true }));
+    vv.addEventListener('resize', check);
+  })();
 
   // Tabs: the bar swaps which screen is shown. Everything stays in the one page, so state and timers carry on.
   const TABS = ['tonight', 'plan', 'history', 'you'];
