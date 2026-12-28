@@ -101,8 +101,14 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Opening the app (including the Add a drink and One more shortcuts, ?action=add and ?action=one).
   if (req.mode === 'navigate') {
+    const home = new URL('./', self.location).href, at = url.origin + url.pathname;
+    // Any other address is not the app. Show what is really there; if there is nothing, go to the app instead of a dead end.
+    if (at !== home && at !== home + 'index.html') {
+      event.respondWith(fetch(req).then((res) => (res.status === 404 ? Response.redirect(home) : res), () => Response.redirect(home)));
+      return;
+    }
+    // Opening the app (including the Add a drink and One more shortcuts, ?action=add and ?action=one).
     event.respondWith(
       fromCache('./index.html').then((hit) => hit || networkFirst(req))
     );

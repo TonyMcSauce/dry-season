@@ -344,6 +344,14 @@
           <span class="track" aria-hidden="true"></span>
           Live island at the top of the screen
         </label>
+        <div id="tiltRow" hidden>
+          <label class="switch" style="margin-top:0">
+            <input type="checkbox" id="tiltOn">
+            <span class="track" aria-hidden="true"></span>
+            Tilt the phone to move the scene
+          </label>
+          <p class="hint">Your phone asks for motion access first, and may ask again each time you open the app. It only moves the drinks and never leaves your phone.</p>
+        </div>
     </section>
     <section class="set-sec" aria-labelledby="setAboutH">
       <h4 class="set-h" id="setAboutH">About</h4>
@@ -413,12 +421,12 @@
   </div>
 </dialog>
 
-<div class="tour" id="tour" role="dialog" aria-modal="true" aria-labelledby="tourTitle" hidden>
+<div class="tour" id="tour" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourText" hidden>
   <div class="tour-ring" id="tourRing"></div>
   <div class="tour-card" id="tourCard">
     <p class="tour-step" id="tourStep"></p>
     <h3 id="tourTitle"></h3>
-    <p id="tourText"></p>
+    <p id="tourText" aria-live="polite"></p>
     <div class="tour-btns">
       <button class="btn quiet" id="tourSkip" type="button">Skip</button>
       <button class="btn" id="tourNext" type="button">Next</button>

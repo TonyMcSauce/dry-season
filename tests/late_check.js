@@ -933,7 +933,12 @@ const checks = [
     await page.mouse.up();
     assert.equal(await text(page, '#cWhen'), 'Now, 22:00');
     assert.equal(await text(page, '#cVal'), level);
-    await page.focus('#cPlot'); await page.keyboard.press('ArrowRight');
+    await page.focus('#cTime'); await page.keyboard.press('ArrowRight');
+    assert.match(await text(page, '#cWhen'), /^22:10/);
+    assert.match(await page.getAttribute('#cTime', 'aria-valuetext'), /^22:10 .*%, Over the limit$/);
+    // A redraw (the app refreshes the curve by itself) keeps both the focus and the moment
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cTime');
     assert.match(await text(page, '#cWhen'), /^22:10/);
     // The landscape behind each screen's title is really painted
     for (const t of ['plan', 'history', 'you']) {
@@ -1084,16 +1089,98 @@ const checks = [
     assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem('dryseason.v1')).session.rounds[0].drinks[0].qty), 5);
     await ctx.close();
   }],
+  ['a redraw keeps your place: focus stays on the same control, or the one standing in for it', async (browser, url) => {
+    const saved = JSON.parse(JSON.stringify(EMPTY));
+    saved.session.rounds = [{ id: 'a', start: local(20), end: null, lastAt: local(21, 59), drinks: [hein(2)], late: false }];
+    saved.session.loggedAt = local(21, 59);
+    saved.stash = [{ id: 's1', drink: { name: 'Corona Extra', abv: 4.5, ml: 355, share: 1 }, left: 4 }];
+    const { page, errors } = await open(browser, url, saved);
+    const label = () => page.evaluate(() => { const a = document.activeElement; return a === document.body ? 'lost' : a.getAttribute('aria-label') || a.textContent.trim(); });
+    const press = async (sel) => { await page.focus(sel); await page.keyboard.press('Enter'); await page.waitForTimeout(60); return label(); };
+    assert.equal(await press('#tabList .more'), 'One more Heineken');
+    assert.equal(await press('#tabList .more'), 'One more Heineken');
+    assert.match(await press('#stashRows .sr-open'), /^Open the next Corona Extra, 3 left/);
+    await page.getByRole('button', { name: 'Adjust times' }).focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(60);
+    assert.equal(await label(), 'Done');
+    await page.click('[data-go=history]');
+    assert.equal(await press('#stashEdit .se-more'), 'One more Corona Extra');
+    await page.click('[data-go=you]');
+    const favs = await page.locator('#favList li').count();
+    assert.match(await press('#favList .st-rm'), /^Remove .* from favourites$/, 'the next favourite takes its place');
+    assert.equal(await page.locator('#favList li').count(), favs - 1);
+    for (let i = 1; i < favs; i++) await press('#favList .st-rm');
+    assert.notEqual(await label(), 'lost', 'an empty list hands over to a control nearby');
+    // Tapping an empty spot really does let go
+    await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(60);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(60);
+    assert.equal(await label(), 'lost');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['the tour holds focus until it ends, then gives it back', async (browser, url) => {
+    const { page, errors } = await open(browser, url, EMPTY);
+    await page.focus('#settingsBtn'); await page.keyboard.press('Enter');
+    await page.click('#setTour'); await page.waitForTimeout(200);
+    const inTour = () => page.evaluate(() => !!document.activeElement.closest('#tour') || document.activeElement === document.body);
+    const seen = new Set();
+    for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); assert.ok(await inTour(), 'Tab ' + i); seen.add(await page.evaluate(() => document.activeElement.id)); }
+    assert.ok(seen.has('tourNext') && seen.has('tourSkip'));
+    for (let i = 0; i < 5; i++) await page.click('#tourNext');
+    assert.equal(await page.isVisible('#tour'), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'settingsBtn');
+    assert.equal(await page.evaluate(() => [...document.body.children].filter((x) => x.inert && x.id !== 'island').length), 0);
+    await page.click('#qaAdd'); assert.equal(await page.isVisible('#sheet'), true, 'the page answers again');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }],
+  ['an iPhone is only asked for motion access after the switch, and a no is explained', async (browser, url) => {
+    for (const reply of ['granted', 'denied']) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.addInitScript((a) => { window.__asked = 0; Object.defineProperty(navigator, 'standalone', { value: true }); Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }); DeviceOrientationEvent.requestPermission = () => { window.__asked++; return Promise.resolve(a); }; }, reply);
+      await page.goto(url);
+      await page.evaluate(() => localStorage.setItem('dryseason.app', JSON.stringify({ seenVersion: self.DRY_VERSION, toured: true })));
+      await page.reload(); await page.waitForTimeout(500);
+      const asked = () => page.evaluate(() => window.__asked), touch = () => page.evaluate(() => { document.getElementById('hero').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); window.dispatchEvent(new PointerEvent('pointerup')); });
+      await touch(); assert.equal(await asked(), 0, 'touching the scene asks nothing');
+      await page.evaluate(() => document.getElementById('settings').showModal());
+      await page.locator('#tiltOn').dispatchEvent('click'); await page.waitForTimeout(150);
+      assert.equal(await asked(), 1);
+      assert.equal(await page.isChecked('#tiltOn'), reply === 'granted');
+      assert.match(await text(page, '#toast'), reply === 'granted' ? /Tilt your phone/ : /close the app fully/);
+      await page.reload(); await page.waitForTimeout(500);
+      await touch(); await touch();
+      assert.equal(await asked(), reply === 'granted' ? 1 : 0, 'the next opening asks again only if it is on, and once');
+      await page.close();
+    }
+    const { page } = await open(browser, url, EMPTY);
+    assert.equal(await page.evaluate(() => document.getElementById('tiltRow').hidden), true, 'no switch where no one asks');
+    await page.close();
+  }],
+  ['the night the clocks change, last night still starts at 20:00', async (browser, url) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/New_York' });
+    const page = await ctx.newPage(); await page.route('**/three.min.js', (r) => r.abort());
+    await page.clock.setFixedTime(new Date('2026-11-01T15:00:00Z'));       // 10:00, eight hours after the clocks went back
+    await page.goto(url);
+    await page.evaluate(() => localStorage.setItem('dryseason.app', JSON.stringify({ seenVersion: self.DRY_VERSION, toured: true })));
+    await page.reload(); await page.waitForTimeout(400);
+    await page.click('#qaLate'); await page.getByRole('button', { name: 'Last night' }).click();
+    assert.match(await text(page, '#fromVal'), /20:00$/); assert.match(await text(page, '#untilVal'), /23:00$/);
+    await page.fill('#fromTime', '19:30'); await page.locator('#fromTime').blur(); await page.waitForTimeout(60);
+    assert.match(await text(page, '#fromVal'), /19:30$/); assert.equal(await page.inputValue('#fromTime'), '19:30');
+    await ctx.close();
+  }],
   ['a small accidental zoom eases back, a real one stays', async (browser, url) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await ctx.newPage(); await page.route('**/three.min.js', (r) => r.abort());
     await page.goto(url); await page.waitForTimeout(500);
     const cdp = await ctx.newCDPSession(page), scale = () => page.evaluate(() => visualViewport.scale);
     const usual = await page.getAttribute('meta[name=viewport]', 'content');
+    await page.evaluate(() => new MutationObserver(() => { window.__held = true; }).observe(document.querySelector('meta[name=viewport]'), { attributes: true }));
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.08 });
-    await page.waitForTimeout(1200);
-    assert.ok(await scale() < 1.01, 'back to normal, was ' + await scale());
+    // Until it is back and zooming is free again: the hold itself lasts a moment, longer on a slow machine
+    await page.waitForFunction((u) => visualViewport.scale < 1.01 && window.__held && document.querySelector('meta[name=viewport]').content === u, usual, { timeout: 15000 });
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.8 });
+    await page.waitForFunction(() => visualViewport.scale > 1.7, null, { timeout: 15000 });
     await page.waitForTimeout(1200);
     assert.ok(await scale() > 1.7, 'kept at ' + await scale());
     assert.equal(await page.getAttribute('meta[name=viewport]', 'content'), usual, 'zooming stays allowed');
