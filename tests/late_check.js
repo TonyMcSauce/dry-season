@@ -1175,10 +1175,12 @@ const checks = [
     await page.goto(url); await page.waitForTimeout(500);
     const cdp = await ctx.newCDPSession(page), scale = () => page.evaluate(() => visualViewport.scale);
     const usual = await page.getAttribute('meta[name=viewport]', 'content');
+    await page.evaluate(() => new MutationObserver(() => { window.__held = true; }).observe(document.querySelector('meta[name=viewport]'), { attributes: true }));
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.08 });
-    await page.waitForTimeout(1200);
-    assert.ok(await scale() < 1.01, 'back to normal, was ' + await scale());
+    // Until it is back and zooming is free again: the hold itself lasts a moment, longer on a slow machine
+    await page.waitForFunction((u) => visualViewport.scale < 1.01 && window.__held && document.querySelector('meta[name=viewport]').content === u, usual, { timeout: 15000 });
     await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.8 });
+    await page.waitForFunction(() => visualViewport.scale > 1.7, null, { timeout: 15000 });
     await page.waitForTimeout(1200);
     assert.ok(await scale() > 1.7, 'kept at ' + await scale());
     assert.equal(await page.getAttribute('meta[name=viewport]', 'content'), usual, 'zooming stays allowed');
