@@ -933,7 +933,9 @@ html.island-hang .screen-head{height:calc(env(safe-area-inset-top) + 250px)}
 .c-val span{font-weight:700;font-size:.95rem;color:var(--ink-amber)}
 .c-val span[data-tone="over"]{color:var(--ink-over)}
 .c-val span[data-tone="none"]{color:var(--ink-ok)}
-.c-plot{touch-action:pan-y;cursor:ew-resize;-webkit-user-select:none;user-select:none;border-radius:12px}
+#cTime{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+.c-plot:has(#cTime:focus-visible){outline:2px solid var(--amber);outline-offset:3px}
+.c-plot{position:relative;touch-action:pan-y;cursor:ew-resize;-webkit-user-select:none;user-select:none;border-radius:12px}
 .c-line{fill:none;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 3px 7px rgba(240,130,60,.45))}
 .c-line.ahead{stroke-width:2.5;opacity:.6;filter:none}
 .c-limit{stroke:var(--over);stroke-width:1.5;stroke-dasharray:1 5;stroke-linecap:round}

@@ -126,9 +126,12 @@
   const sceneTokens = () => ({ skyTop: '#17212F', skyMid: '#2D2926', skyLow: '#7A3F1F', horizon: '#C8742E',
     ground: '#0E1522', amber: cssToken('--amber'), ink: cssToken('--ink'), stars: '1' });
   setTimeout(() => document.documentElement.classList.remove('intro'), 2800);
+  // Only an iPhone or iPad asks before an app may feel it move; everywhere else the scene simply follows
+  const asksMotion = 'standalone' in navigator && navigator.maxTouchPoints > 0 && !!window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';
+  let tiltOn = !asksMotion || !!appMeta().tilt;
   let scene = null, sceneStarted = false;
   try {
-    scene = window.DryScene ? DryScene.create($('#scene3d'), $('#hero'), { tokens: sceneTokens, intro: () => document.documentElement.classList.contains('intro'), reduceMotion: () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches }) : null;
+    scene = window.DryScene ? DryScene.create($('#scene3d'), $('#hero'), { tokens: sceneTokens, intro: () => document.documentElement.classList.contains('intro'), motion: () => tiltOn, asksMotion, reduceMotion: () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches }) : null;
   } catch (e) { scene = null; }
   if (scene) {
     $('#hero').classList.add('three');
@@ -298,9 +301,11 @@
     const now = Date.now(), px = x(sim.peakAt), py = y(sim.peak);
     const live = now > t0 && now < t1, nx = Math.max(pl, Math.min(W - pr, live ? x(now) : now >= t1 ? W - pr : pl));
     const anchor = px > W * 0.72 ? 'end' : px < W * 0.28 ? 'start' : 'middle';
+    const held = document.activeElement && document.activeElement.id === 'cTime', heldAt = chartAt;
+    drawing = true;
     box.innerHTML =
       '<div class="c-read"><p class="c-when" id="cWhen"></p><p class="c-val"><b id="cVal"></b><span id="cNote"></span></p></div>'
-      + '<div class="c-plot" id="cPlot" role="slider" tabindex="0" aria-label="Moment of the night" aria-valuemin="0" aria-valuemax="' + Math.round(span / 60000) + '">'
+      + '<div class="c-plot" id="cPlot"><input id="cTime" type="range" aria-label="Moment of the night" min="0" max="' + Math.ceil(span / 6e5) * 10 + '" step="10">'
       + '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Blood alcohol peaks at ' + fmtBac(sim.peak) + ' around ' + fmtTime(sim.peakAt) + (done ? ' and reaches zero at ' + fmtTime(t1) : ', and the estimate cannot see when it reaches zero') + '">'
       + '<defs><linearGradient id="cHot" gradientUnits="userSpaceOnUse" x1="0" y1="' + pt + '" x2="0" y2="' + (H - pb) + '">' + hot + '</linearGradient>'
       + '<linearGradient id="cFade" gradientUnits="userSpaceOnUse" x1="0" y1="' + py.toFixed(1) + '" x2="0" y2="' + (H - pb) + '"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity=".03"/></linearGradient>'
@@ -318,10 +323,12 @@
       + '<text x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end">' + fmtTime(t1) + '</text>'
       + '</svg></div>';
     chartView = { sim, t0, t1, span, x, y, live, now, limit, done };
-    markChart(chartAt == null ? null : Math.max(t0, Math.min(t1, chartAt)));
+    if (held) $('#cTime').focus({ preventScroll: true });   // a redraw never takes the curve out of your hands
+    drawing = false;
+    markChart(heldAt == null ? null : Math.max(t0, Math.min(t1, heldAt)));
   }
   // Slide along the curve: any moment of the night, with its level. Letting go returns to now.
-  let chartView = null, chartAt = null;
+  let chartView = null, chartAt = null, drawing = false;
   function markChart(t) {
     const v = chartView; if (!v || !$('#cPlot')) return;
     chartAt = t;
@@ -334,8 +341,11 @@
     const over = b > v.limit || (v.limit === 0 && b > 0);
     $('#cNote').textContent = over ? 'Over the limit' : b > 0 ? 'Alcohol on board' : v.done && when >= v.t1 ? 'Clear' : 'Just starting';
     $('#cNote').dataset.tone = over ? 'over' : b > 0 ? 'some' : 'none';
-    const pl = $('#cPlot'); pl.setAttribute('aria-valuenow', Math.round((when - v.t0) / 60000)); pl.setAttribute('aria-valuetext', fmtTime(when) + ', ' + fmtBac(b));
-    pl.classList.toggle('sliding', !own);
+    // A real slider sits behind the picture, so arrow keys and a screen reader's swipes move it too
+    const range = $('#cTime');
+    if (own || document.activeElement !== range) range.value = Math.round((when - v.t0) / 60000);
+    range.setAttribute('aria-valuetext', $('#cWhen').textContent + ', ' + fmtBac(b) + ', ' + $('#cNote').textContent);
+    $('#cPlot').classList.toggle('sliding', !own);
   }
   (function wireChart() {
     const box = $('#chartBox'); let on = false;
@@ -344,12 +354,10 @@
     box.addEventListener('pointermove', (e) => { if (on) move(e); });
     ['pointerup', 'pointercancel'].forEach((k) => box.addEventListener(k, () => { if (on) { on = false; markChart(null); } }));
     box.addEventListener('keydown', (e) => {
-      const v = chartView; if (!v || !e.target.closest('#cPlot')) return;
-      const by = { ArrowRight: 6e5, ArrowUp: 6e5, ArrowLeft: -6e5, ArrowDown: -6e5 }[e.key];
-      if (by) { e.preventDefault(); markChart(Math.max(v.t0, Math.min(v.t1, (chartAt == null ? v.now : chartAt) + by))); }
-      else if (e.key === 'Escape' && chartAt != null) markChart(null);
+      if (e.key === 'Escape' && e.target.id === 'cTime' && chartAt != null) markChart(null);
     });
-    box.addEventListener('focusout', () => { if (!on) markChart(null); });
+    box.addEventListener('input', (e) => { const v = chartView; if (v && e.target.id === 'cTime') markChart(Math.min(v.t1, v.t0 + e.target.value * 60000)); });
+    box.addEventListener('focusout', () => { if (!on && !drawing) markChart(null); });
   })();
 
   // Tab
@@ -407,6 +415,8 @@
     $('#tabTotalVal').textContent = G.toFixed(1) + ' g, about ' + (G / STD_G).toFixed(1) + ' standard drinks';
   }
 
+  /** The same clock time on another day, also when the clocks change in between and a day is 23 or 25 hours long. */
+  function dayShift(ms, days) { const d = new Date(ms); d.setDate(d.getDate() + days); return d.getTime(); }
   function toLocalInput(ms) { const d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function fromLocalInput(v) {
     const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
@@ -494,6 +504,52 @@
   [settingsDlg, helpDlg].forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
   settingsDlg.addEventListener('close', () => { renderSetSum(); });
 
+  /**
+   * A list that redraws throws away the button you were on, and a keyboard or screen reader is sent back to the top.
+   * This remembers which control had focus and, when a redraw takes it away, moves on to the one standing in its place.
+   */
+  (function keepPlace() {
+    const CTRL = 'button,input,select,summary,a[href],[tabindex="0"]';
+    const first = (el) => el.classList[0] || '', name = (el) => el.getAttribute('aria-label') || el.textContent.trim();
+    const alike = (root, el) => Array.from(root.querySelectorAll(CTRL)).filter((x) => first(x) === first(el));
+    const openers = new WeakMap();
+    let place = null;
+    function note(el) {
+      const box = el.parentElement && (el.parentElement.closest('[id]') || el.parentElement), row = el.closest('[data-id]');
+      if (!box) return null;
+      return { el, box, dlg: el.closest('dialog'), name: name(el), at: alike(box, el).indexOf(el),
+        row: row && row !== el ? row.dataset.id : null, inRow: row && row !== el ? alike(row, el).indexOf(el) : 0 };
+    }
+    const usable = (x) => x && x.isConnected && !x.disabled && x.getClientRects().length > 0 && !x.closest('[inert]');
+    function standIn(p) {
+      if (usable(p.el)) return p.el;
+      const row = p.row && Array.from(p.box.querySelectorAll('[data-id]')).find((r) => r.dataset.id === p.row);
+      const inRow = row && alike(row, p.el)[p.inRow];
+      if (usable(inRow)) return inRow;
+      const same = alike(p.box, p.el).filter(usable);
+      const hit = same[p.at] && name(same[p.at]) === p.name ? same[p.at] : same.find((x) => name(x) === p.name) || same[Math.min(p.at, same.length - 1)];
+      if (hit) return hit;
+      // The whole list is gone: the nearest control around it, never further than its own screen
+      for (let b = p.box; b && b !== document.body; b = b.parentElement) {
+        const near = Array.from(b.querySelectorAll(CTRL)).find(usable);
+        if (near) return near;
+        if (b.matches('dialog,[data-panel]')) return null;
+      }
+      return null;
+    }
+    const lost = () => !document.activeElement || document.activeElement === document.body;
+    function back(p) { const to = p && standIn(p); if (to) to.focus({ preventScroll: true }); }
+    document.addEventListener('focusin', (e) => {
+      const p = note(e.target); if (!p) { place = null; return; }
+      if (place && p.dlg && p.dlg !== place.dlg) openers.set(p.dlg, place);
+      place = p;
+    });
+    // Leaving on purpose, by tapping somewhere else, is not losing your place
+    document.addEventListener('focusout', (e) => { const el = e.target; queueMicrotask(() => { if (place && place.el === el && el.isConnected && lost() && usable(el)) place = null; }); });
+    new MutationObserver(() => { if (place && !place.el.isConnected && lost()) back(place); }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('close', (e) => { const p = openers.get(e.target); if (p && lost()) back(p); }, true);
+  })();
+
   const TOUR = [
     ['.readout', 'Your clear time', 'This is when your body should be free of alcohol. It counts down live as your night goes on.'],
     ['#qaAdd', 'Log a drink', 'Tap here when you open one and say when you started. Got a few on hand? Save them as a stash and tap Open next as you go.'],
@@ -501,7 +557,7 @@
     ['#driveSection', 'Driving soon?', 'Set when you need to drive and get a straight answer on whether you\'re likely to be clear in time.'],
     ['.top-btns', 'Help and settings', 'Tap ? any time for the full guide, and the gear for your body details and Light or Dark mode.']
   ];
-  let tourAt = -1;
+  let tourAt = -1, tourFrom = null, tourHeld = [];
   const tourEl = $('#tour');
   function placeTour() {
     const step = TOUR[tourAt], el = document.querySelector(step[0]);
@@ -526,14 +582,22 @@
     });
   }
   function startTour() {
+    tourFrom = helpDlg.open ? $('#helpBtn') : settingsDlg.open ? $('#settingsBtn') : null;
     if (helpDlg.open) helpDlg.close();
     if (settingsDlg.open) settingsDlg.close();
     setMeta({ toured: true });
     setTab('tonight', false);
     tourAt = 0; tourEl.hidden = false; placeTour();
+    // Everything behind it holds still, so Tab and a screen reader stay with the card
+    tourHeld = Array.from(document.body.children).filter((x) => x !== tourEl && x.id !== 'toast' && !x.inert && !/^(SCRIPT|STYLE)$/.test(x.tagName));
+    tourHeld.forEach((x) => { x.inert = true; });
     $('#tourNext').focus();
   }
-  function endTour() { tourEl.hidden = true; tourAt = -1; setTab('tonight'); }
+  function endTour() {
+    tourHeld.forEach((x) => { x.inert = false; }); tourHeld = [];
+    tourEl.hidden = true; tourAt = -1; setTab('tonight');
+    (tourFrom || $('#qaAdd')).focus({ preventScroll: true });
+  }
   $('#tourNext').addEventListener('click', () => { if (tourAt >= TOUR.length - 1) endTour(); else { tourAt++; placeTour(); } });
   $('#tourSkip').addEventListener('click', endTour);
   $('#helpTour').addEventListener('click', startTour);
@@ -562,6 +626,7 @@
     document.querySelectorAll('[data-sex]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sex === state.profile.sex)));
     $('#beta').value = state.profile.beta;
     $('#betaVal').textContent = state.profile.beta.toFixed(3) + '% per hour';
+    $('#beta').setAttribute('aria-valuetext', $('#betaVal').textContent);
     $('#islandOn').checked = state.profile.island !== false;
     if (document.activeElement !== $('#limit')) $('#limit').value = state.profile.limit;
     const lc = $('#limitChips'); lc.innerHTML = '';
@@ -987,7 +1052,7 @@
       const m = /^(\d{1,2}):(\d{2})/.exec($('#startCustom').value || '');
       if (!m) return now;
       const d = new Date(now); d.setHours(+m[1], +m[2], 0, 0);
-      return d.getTime() > now ? d.getTime() - 24 * 3600e3 : d.getTime();
+      return d.getTime() > now ? dayShift(d.getTime(), -1) : d.getTime();
     }
     const hit = startOpts(now).out.find((o) => o[0] === startKey);
     return hit && hit[2] != null ? hit[2] : now;
@@ -1245,7 +1310,7 @@
     return { start: round5(now - 2 * HOUR), end: now, drinks: [] };
   }
   const atToday = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.getTime(); };
-  const atYesterday = (h) => atToday(h) - 24 * HOUR;
+  const atYesterday = (h) => dayShift(atToday(h), -1);
   function fromChips(now) {
     const out = [['1 h ago', round5(now - HOUR)], ['2 h ago', round5(now - 2 * HOUR)], ['3 h ago', round5(now - 3 * HOUR)], ['4 h ago', round5(now - 4 * HOUR)]];
     if (atToday(13) < now - 15 * MIN) out.push(['Lunch', atToday(13)]);
@@ -1363,7 +1428,8 @@
     const total = draft.drinks.reduce((n, d) => n + d.qty, 0);
     $('#lateHint').textContent = v.empty ? 'Tap a drink to add it. Tap it again for each extra one.'
       : total + (total === 1 ? ' drink' : ' drinks') + ', ' + fmtTime(draft.start) + ' to ' + (draft.live || draft.end >= now ? 'now' : fmtTime(draft.end));
-    $('#fromTime').value = timeVal(draft.start);
+    // Never rewrite a time while it is being chosen; leaving the box shows the one that counts
+    if (document.activeElement !== $('#fromTime')) $('#fromTime').value = timeVal(draft.start);
     if (document.activeElement !== $('#untilTime')) $('#untilTime').value = timeVal(draft.end);
     $('#lateAdd').disabled = v.empty;
     $('#lateAdd').textContent = v.empty ? 'Choose your drinks' : editing ? 'Save round' : hist ? 'Save to History'
@@ -1374,19 +1440,20 @@
   function startFromTime(v) {
     const [h, m] = v.split(':').map(Number), now = Date.now();
     const d = new Date(now); d.setHours(h, m, 0, 0);
-    return d.getTime() > now ? d.getTime() - 24 * HOUR : d.getTime();
+    return d.getTime() > now ? dayShift(d.getTime(), -1) : d.getTime();
   }
   /** A typed stop time is the first moment after the start with that clock time, never after now. */
   function endFromTime(v) {
     const [h, m] = v.split(':').map(Number), now = Date.now();
     const d = new Date(draft.start); d.setHours(h, m, 0, 0);
     let t = d.getTime();
-    if (t <= draft.start) t += 24 * HOUR;
+    if (t <= draft.start) t = dayShift(t, 1);
     return Math.min(t, now);
   }
   function wireTime(id, apply) {
     const el = $(id);
     el.addEventListener('change', () => { if (el.value) apply(el.value); });
+    el.addEventListener('blur', () => { if (draft && late.open) setTimeout(renderLate, 0); });
     el.addEventListener('click', () => { try { el.showPicker(); } catch (e) { /* the browser's own control still opens */ } });
   }
   wireTime('#fromTime', (v) => setDraft({ start: startFromTime(v) }));
@@ -1906,6 +1973,15 @@
     }
   }
   function reduceMotionPref() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  // iPhones ask before an app may feel the phone move. That question only comes after this switch, which says what it is for.
+  $('#tiltRow').hidden = !(scene && asksMotion);
+  $('#tiltOn').checked = tiltOn;
+  $('#tiltOn').addEventListener('change', async (e) => {
+    if (!e.target.checked) { tiltOn = false; setMeta({ tilt: false }); scene.stopMotion(); return; }
+    const ok = await scene.askMotion();
+    tiltOn = ok; setMeta({ tilt: ok }); e.target.checked = ok;
+    toast(ok ? 'Tilt your phone on Tonight and watch the beer' : 'Your phone said no, so the scene holds still. To be asked again, close the app fully, open it and try once more.');
+  });
   $('#islandOn').addEventListener('change', (e) => { state.profile.island = e.target.checked; save(); if (island) island.setEnabled(e.target.checked); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { catchUpWithOthers(); renderAll(); maybeCatchUp(); } });
 

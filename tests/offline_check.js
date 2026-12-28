@@ -72,6 +72,16 @@ const freePort = () => new Promise((r) => { const s = http.createServer().listen
     const before = await page.evaluate(() => JSON.parse(localStorage.getItem('dryseason.v1')).session.rounds.flatMap((r) => r.drinks).reduce((a, d) => a + d.qty, 0));
     assert.equal(before, 1);
 
+    // Other addresses under the app: a real file shows itself, a wrong one leads back to the app.
+    const other = await ctx.newPage(), base = url.replace('index.html', '');
+    const pic = await other.goto(base + 'icons/icon-192.png');
+    assert.match(pic.headers()['content-type'], /image\/png/, 'a file opens as itself');
+    await other.goto(base + 'no/such/page');
+    assert.equal(other.url(), base); assert.equal(await other.locator('#tabbar').isVisible(), true);
+    await other.goto(base + '?action=add'); assert.equal(await other.title(), 'Dry Season');
+    await other.close();
+    ok('a file opens as itself, and a wrong address leads back to the app');
+
     // Offline: no server at all, and the browser says it is offline.
     await stop(srv);
     await ctx.setOffline(true);

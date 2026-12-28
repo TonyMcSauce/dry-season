@@ -3,9 +3,14 @@
  * Bump VERSION, and add a line to the newest release in RELEASES (or start a new release for the new version), every time you publish a change:
  * that is what tells installed copies a new version is ready.
  */
-self.DRY_VERSION = '7.0.3';
+self.DRY_VERSION = '7.0.4';
 /* What's new shows only the releases newer than the version a person last saw, newest first. */
 self.DRY_RELEASES = [
+  { v: '7.0.4', items: [
+    'On iPhone, tilting your phone to move the scene is now your choice. Turn it on in Settings, under On screen.',
+    'Easier with a keyboard or VoiceOver: you keep your place after each tap, the tour holds your focus, and the curve on Plan can be moved by swiping.',
+    'Last night means the right hour, even on the weekend the clocks change.'
+  ] },
   { v: '7.0.3', items: [
     'The night scene stays sharp and moving after you open a sheet or change tabs.',
     'Undo is there for removing a drink from a round, Finished drinking and favourites, and it keeps anything else you changed since.',

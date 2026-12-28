@@ -564,18 +564,23 @@
       const d = dist * (1 + 0.2 * k); const y = Math.max(0.3, EYE - tilt.y * 0.22);
       camera.position.set(LOOK.x + tilt.x * 0.55 + k * 0.3, y, d); camera.lookAt(LOOK.x + k * 0.3, y + k * 0.35, 0);
     }
-    let drag = null;
+    let drag = null, asked = false;
+    function askMotion() {
+      const D = root.DeviceOrientationEvent; asked = true;
+      if (!D || typeof D.requestPermission !== 'function') return Promise.resolve(false);
+      return D.requestPermission().then((a) => a === 'granted', () => false);
+    }
     host.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button, a, input')) return;
       drag = { x: e.clientX, tx: tilt.tx };
-      const D = root.DeviceOrientationEvent;
-      if (D && typeof D.requestPermission === 'function' && !create.asked) { create.asked = true; D.requestPermission().catch(() => {}); }
+      // An iPhone forgets the answer when the app closes, and only listens to a tap: for someone who switched it on, the first touch asks again
+      if (opts.asksMotion && opts.motion() && !asked) askMotion();
     });
     root.addEventListener('pointermove', (e) => { if (drag && !reduce()) tilt.tx = Math.max(-1, Math.min(1, drag.tx + (e.clientX - drag.x) / 200)); });
     const letGo = () => { if (drag) { drag = null; tilt.tx = 0; } };
     root.addEventListener('pointerup', letGo); root.addEventListener('pointercancel', letGo);
     root.addEventListener('deviceorientation', (e) => {
-      if (e.gamma == null || reduce()) return;
+      if (e.gamma == null || reduce() || (opts.motion && !opts.motion())) return;
       tilt.tx = Math.max(-1, Math.min(1, e.gamma / 25)); tilt.ty = Math.max(-1, Math.min(1, (e.beta - 50) / 35));
     });
 
@@ -692,6 +697,8 @@
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
       },
       get state() { return state; },
+      askMotion,
+      stopMotion() { tilt.tx = 0; tilt.ty = 0; dirty = true; },
       get tier() { return tier; },
       resize
     };
